@@ -1636,6 +1636,21 @@ export default function App() {
             topology.deleteAnnotations(selectedAnnotationIds);
             clearAllSelections();
           }}
+          onZoomIn={zoomIn}
+          onZoomOut={zoomOut}
+          onFitToScreen={handleFitToScreen}
+          onResetZoom={resetZoom}
+          onChangeMode={(nextMode) => {
+            setMode(nextMode);
+            setConnectingState(null);
+          }}
+          onToggleSnapToGrid={handleToggleSnapToGrid}
+          canUndo={undoRedo.canUndo}
+          canRedo={undoRedo.canRedo}
+          onUndo={undoRedo.undo}
+          onRedo={undoRedo.redo}
+          onToggleLayer={handleToggleLayer}
+          onResetLayers={handleResetLayers}
           onClearSelections={clearAllSelections}
         />
       </div>

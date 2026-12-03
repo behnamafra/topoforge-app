@@ -4,6 +4,7 @@ import ZonesLayer from './ZonesLayer';
 import LinksLayer from './LinksLayer';
 import NodesLayer from './NodesLayer';
 import AnnotationsLayer from './AnnotationsLayer';
+import FloatingCanvasControls from './FloatingCanvasControls';
 
 export default function TopologyCanvas({
   canvasWrapperRef,
@@ -60,6 +61,18 @@ export default function TopologyCanvas({
   onDeleteNode,
   onAlignSelected,
   onDeleteSelectedGroup,
+  onZoomIn,
+  onZoomOut,
+  onFitToScreen,
+  onResetZoom,
+  onChangeMode,
+  onToggleSnapToGrid,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
+  onToggleLayer,
+  onResetLayers,
   onClearSelections
 }) {
   const totalSelectedCount = selectedNodeIds.length + selectedZoneIds.length + selectedAnnotationIds.length;
@@ -340,6 +353,26 @@ export default function TopologyCanvas({
           </button>
         </div>
       )}
+
+      <FloatingCanvasControls
+        isAdmin={isAdmin}
+        mode={mode}
+        onChangeMode={onChangeMode}
+        snapToGrid={snapToGrid}
+        onToggleSnapToGrid={onToggleSnapToGrid}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={onUndo}
+        onRedo={onRedo}
+        zoomScale={zoomScale}
+        onZoomIn={onZoomIn}
+        onZoomOut={onZoomOut}
+        onFitToScreen={onFitToScreen}
+        onResetZoom={onResetZoom}
+        layerVisibility={layerVisibility}
+        onToggleLayer={onToggleLayer}
+        onResetLayers={onResetLayers}
+      />
 
       {/* Floating Mode Status Pill */}
       <div className="absolute bottom-5 right-6 pointer-events-none text-right z-30">
