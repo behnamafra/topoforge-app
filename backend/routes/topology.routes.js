@@ -333,4 +333,61 @@ router.delete('/zones/:id', requireAuth, requireAdmin, (req, res) => {
   res.json({ success: true });
 });
 
+
+// --- Text Annotations ---
+router.get('/annotations', requireAuth, (req, res) => {
+  res.json(db.prepare('SELECT * FROM annotations').all());
+});
+
+router.post('/annotations', requireAuth, requireAdmin, (req, res) => {
+  const {
+    id,
+    siteId,
+    text = 'Routing / VLAN Note',
+    color = 'amber',
+    fontSize = 13,
+    borderStyle = 'solid',
+    x,
+    y,
+    width = 220,
+    height = 90
+  } = req.body;
+
+  db.prepare(`
+    INSERT INTO annotations (id, siteId, text, color, fontSize, borderStyle, x, y, width, height)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, siteId, text, color, Number(fontSize) || 13, borderStyle, x, y, width, height);
+
+  res.json({ success: true });
+});
+
+router.put('/annotations/:id', requireAuth, requireAdmin, (req, res) => {
+  const { x, y, width, height, text, color, fontSize, borderStyle } = req.body;
+  if (x !== undefined && y !== undefined && width !== undefined && height !== undefined) {
+    db.prepare('UPDATE annotations SET x = ?, y = ?, width = ?, height = ? WHERE id = ?').run(
+      x,
+      y,
+      width,
+      height,
+      req.params.id
+    );
+  } else {
+    db.prepare(
+      'UPDATE annotations SET text = ?, color = ?, fontSize = ?, borderStyle = ? WHERE id = ?'
+    ).run(
+      text ?? '',
+      color || 'amber',
+      Number(fontSize) || 13,
+      borderStyle || 'solid',
+      req.params.id
+    );
+  }
+  res.json({ success: true });
+});
+
+router.delete('/annotations/:id', requireAuth, requireAdmin, (req, res) => {
+  db.prepare('DELETE FROM annotations WHERE id = ?').run(req.params.id);
+  res.json({ success: true });
+});
+
 module.exports = router;

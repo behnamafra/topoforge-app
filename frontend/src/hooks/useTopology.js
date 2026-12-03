@@ -8,12 +8,14 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
   const [nodes, setNodes] = useState([]);
   const [links, setLinks] = useState([]);
   const [zones, setZones] = useState([]);
+  const [annotations, setAnnotations] = useState([]);
 
   const [activeSiteId, setActiveSiteId] = useState(null);
   const [loading, setLoading] = useState(false);
 
   const [localNodePositions, setLocalNodePositions] = useState({});
   const [localZoneRects, setLocalZoneRects] = useState({});
+  const [localAnnotationRects, setLocalAnnotationRects] = useState({});
 
   const [netboxConfig, setNetboxConfig] = useState({
     url: '',
@@ -30,6 +32,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       setNodes([]);
       setLinks([]);
       setZones([]);
+      setAnnotations([]);
       setActiveSiteId(null);
       return;
     }
@@ -37,11 +40,12 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     const fetchAll = async () => {
       setLoading(true);
       try {
-        const [sitesResp, nodesResp, linksResp, zonesResp] = await Promise.all([
+        const [sitesResp, nodesResp, linksResp, zonesResp, annotationsResp] = await Promise.all([
           apiFetch('/sites'),
           apiFetch('/nodes'),
           apiFetch('/links'),
-          apiFetch('/zones').catch(() => ({ ok: false }))
+          apiFetch('/zones').catch(() => ({ ok: false })),
+          apiFetch('/annotations').catch(() => ({ ok: false }))
         ]);
 
         const [sitesRes, nodesRes, linksRes] = await Promise.all([
@@ -50,6 +54,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
           linksResp.ok ? linksResp.json() : []
         ]);
         const zonesRes = zonesResp.ok ? await zonesResp.json() : [];
+        const annotationsRes = annotationsResp.ok ? await annotationsResp.json() : [];
 
         setSites(sitesRes || []);
         setNodes(nodesRes || []);
@@ -65,6 +70,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
           }))
         );
         setZones(zonesRes || []);
+        setAnnotations(annotationsRes || []);
 
         const params = new URLSearchParams(window.location.search);
         const requestedSlug = params.get('site_slug');
@@ -92,6 +98,12 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
           rectMap[z.id] = { x: z.x, y: z.y, width: z.width, height: z.height };
         });
         setLocalZoneRects(rectMap);
+
+        const annRectMap = {};
+        (annotationsRes || []).forEach((a) => {
+          annRectMap[a.id] = { x: a.x, y: a.y, width: a.width || 220, height: a.height || 90 };
+        });
+        setLocalAnnotationRects(annRectMap);
 
         if (currentUser.role === 'admin') {
           try {
@@ -134,6 +146,10 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
   const activeZones = useMemo(
     () => zones.filter((z) => z.siteId === activeSiteId),
     [zones, activeSiteId]
+  );
+  const activeAnnotations = useMemo(
+    () => annotations.filter((a) => a.siteId === activeSiteId),
+    [annotations, activeSiteId]
   );
 
   // --- Site CRUD ---
@@ -186,6 +202,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       setNodes((prev) => prev.filter((n) => n.siteId !== siteId));
       setLinks((prev) => prev.filter((l) => l.siteId !== siteId));
       setZones((prev) => prev.filter((z) => z.siteId !== siteId));
+      setAnnotations((prev) => prev.filter((a) => a.siteId !== siteId));
       if (activeSiteId === siteId) {
         setActiveSiteId(remaining[0]?.id || null);
       }
@@ -574,6 +591,79 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     [isAdmin]
   );
 
+
+  // --- Text Annotation CRUD ---
+  const addAnnotation = useCallback(
+    async (rawX = 220, rawY = 160, initialText = 'Routing / VLAN Note') => {
+      if (!isAdmin || !activeSiteId) return null;
+      const newAnn = {
+        id: generateId(),
+        siteId: activeSiteId,
+        text: initialText,
+        color: 'amber',
+        fontSize: 13,
+        borderStyle: 'solid',
+        x: rawX,
+        y: rawY,
+        width: 220,
+        height: 90
+      };
+
+      setAnnotations((prev) => [...prev, newAnn]);
+      setLocalAnnotationRects((prev) => ({
+        ...prev,
+        [newAnn.id]: { x: newAnn.x, y: newAnn.y, width: newAnn.width, height: newAnn.height }
+      }));
+
+      await apiFetch('/annotations', { method: 'POST', body: JSON.stringify(newAnn) }).catch(() => {});
+      return newAnn;
+    },
+    [isAdmin, activeSiteId]
+  );
+
+  const updateAnnotationDetails = useCallback(
+    async (annId, fields) => {
+      if (!isAdmin) return;
+      const clean = {
+        text: fields.text ?? '',
+        color: fields.color || 'amber',
+        fontSize: Number(fields.fontSize) || 13,
+        borderStyle: fields.borderStyle || 'solid'
+      };
+      setAnnotations((prev) => prev.map((a) => (a.id === annId ? { ...a, ...clean } : a)));
+      await apiFetch(`/annotations/${annId}`, {
+        method: 'PUT',
+        body: JSON.stringify(clean)
+      }).catch(() => {});
+    },
+    [isAdmin]
+  );
+
+  const persistAnnotationRect = useCallback(
+    async (annId, rect) => {
+      if (!isAdmin) return;
+      setAnnotations((prev) => prev.map((a) => (a.id === annId ? { ...a, ...rect } : a)));
+      await apiFetch(`/annotations/${annId}`, {
+        method: 'PUT',
+        body: JSON.stringify(rect)
+      }).catch(() => {});
+    },
+    [isAdmin]
+  );
+
+  const deleteAnnotations = useCallback(
+    async (idsToDelete) => {
+      if (!isAdmin || !idsToDelete || idsToDelete.length === 0) return;
+      const idSet = new Set(idsToDelete);
+      setAnnotations((prev) => prev.filter((a) => !idSet.has(a.id)));
+
+      await Promise.all(
+        idsToDelete.map((id) => apiFetch(`/annotations/${id}`, { method: 'DELETE' }).catch(() => {}))
+      );
+    },
+    [isAdmin]
+  );
+
   // --- JSON Site Import ---
   const importSiteFromJson = useCallback(
     async (file) => {
@@ -731,17 +821,21 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     nodes,
     links,
     zones,
+    annotations,
     activeSiteId,
     setActiveSiteId,
     activeSite,
     activeNodes,
     activeLinks,
     activeZones,
+    activeAnnotations,
     loading,
     localNodePositions,
     setLocalNodePositions,
     localZoneRects,
     setLocalZoneRects,
+    localAnnotationRects,
+    setLocalAnnotationRects,
     netboxConfig,
     setNetboxConfig,
     netboxSyncing,
@@ -760,6 +854,10 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     updateZoneDetails,
     persistZoneRect,
     deleteZones,
+    addAnnotation,
+    updateAnnotationDetails,
+    persistAnnotationRect,
+    deleteAnnotations,
     importSiteFromJson,
     applyNetboxImportedSite,
     syncActiveSiteWithNetbox

@@ -5,6 +5,8 @@ import {
   NODE_CENTER_OFFSET,
   MIN_ZONE_WIDTH,
   MIN_ZONE_HEIGHT,
+  MIN_ANNOTATION_WIDTH,
+  MIN_ANNOTATION_HEIGHT,
   ZOOM_MIN,
   ZOOM_MAX,
   ZOOM_STEP
@@ -20,6 +22,7 @@ import TopologyCanvas from './components/canvas/TopologyCanvas';
 import NodeModal from './components/modals/NodeModal';
 import LinkModal from './components/modals/LinkModal';
 import ZoneModal from './components/modals/ZoneModal';
+import AnnotationModal from './components/modals/AnnotationModal';
 import RemotePeerModal from './components/modals/RemotePeerModal';
 import NetboxModal from './components/modals/NetboxModal';
 import UsersModal from './components/modals/UsersModal';
@@ -68,17 +71,21 @@ export default function App() {
     nodes,
     links,
     zones,
+    annotations,
     activeSiteId,
     setActiveSiteId,
     activeSite,
     activeNodes,
     activeLinks,
     activeZones,
+    activeAnnotations,
     loading,
     localNodePositions,
     setLocalNodePositions,
     localZoneRects,
     setLocalZoneRects,
+    localAnnotationRects,
+    setLocalAnnotationRects,
     netboxConfig,
     setNetboxConfig,
     netboxSyncing
@@ -134,11 +141,13 @@ export default function App() {
   // Selection & Interaction States
   const [selectedNodeIds, setSelectedNodeIds] = useState([]);
   const [selectedZoneIds, setSelectedZoneIds] = useState([]);
+  const [selectedAnnotationIds, setSelectedAnnotationIds] = useState([]);
   const [selectedLinkId, setSelectedLinkId] = useState(null);
   const [highlightedNodeId, setHighlightedNodeId] = useState(null);
   const [selectionBox, setSelectionBox] = useState(null);
   const [dragState, setDragState] = useState(null);
   const [resizingZoneState, setResizingZoneState] = useState(null);
+  const [resizingAnnotationState, setResizingAnnotationState] = useState(null);
   const [connectingState, setConnectingState] = useState(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
 
@@ -150,6 +159,7 @@ export default function App() {
   const [editingNode, setEditingNode] = useState(null);
   const [editingLink, setEditingLink] = useState(null);
   const [editingZone, setEditingZone] = useState(null);
+  const [editingAnnotation, setEditingAnnotation] = useState(null);
   const [remotePeerModal, setRemotePeerModal] = useState(null);
   const [showNetboxModal, setShowNetboxModal] = useState(false);
   const [netboxInitialTab, setNetboxInitialTab] = useState('import');
@@ -163,6 +173,7 @@ export default function App() {
   const clearAllSelections = useCallback(() => {
     setSelectedNodeIds([]);
     setSelectedZoneIds([]);
+    setSelectedAnnotationIds([]);
     setSelectedLinkId(null);
   }, []);
 
@@ -174,6 +185,7 @@ export default function App() {
     setEditingNode(null);
     setEditingLink(null);
     setEditingZone(null);
+    setEditingAnnotation(null);
     setMode('select');
   }, [logout]);
 
@@ -201,7 +213,7 @@ export default function App() {
   const handleFitToScreen = useCallback(() => {
     if (!canvasWrapperRef.current) return;
     const rect = canvasWrapperRef.current.getBoundingClientRect();
-    if (activeNodes.length === 0 && activeZones.length === 0) {
+    if (activeNodes.length === 0 && activeZones.length === 0 && activeAnnotations.length === 0) {
       resetZoom();
       return;
     }
@@ -227,6 +239,14 @@ export default function App() {
       maxY = Math.max(maxY, r.y + r.height);
     });
 
+    activeAnnotations.forEach((a) => {
+      const r = localAnnotationRects[a.id] || a;
+      minX = Math.min(minX, r.x);
+      minY = Math.min(minY, r.y);
+      maxX = Math.max(maxX, r.x + (r.width || 220));
+      maxY = Math.max(maxY, r.y + (r.height || 90));
+    });
+
     const contentW = Math.max(100, maxX - minX);
     const contentH = Math.max(100, maxY - minY);
     const pad = 64;
@@ -243,7 +263,7 @@ export default function App() {
       x: rect.width / 2 - centerX * nextScale,
       y: rect.height / 2 - centerY * nextScale
     });
-  }, [activeNodes, activeZones, localNodePositions, localZoneRects]);
+  }, [activeNodes, activeZones, activeAnnotations, localNodePositions, localZoneRects, localAnnotationRects]);
 
   // --- Persist Per-Site Pan/Zoom Viewports to localStorage ---
   useEffect(() => {
@@ -389,8 +409,10 @@ export default function App() {
     nodes: activeNodes,
     links: activeLinks,
     zones: activeZones,
+    annotations: activeAnnotations,
     localNodePositions,
-    localZoneRects
+    localZoneRects,
+    localAnnotationRects
   });
 
   const handleExportJson = () => {
@@ -467,6 +489,16 @@ export default function App() {
           setSelectedLinkId(null);
         }
       });
+    } else if (itemType === 'text_note') {
+      topology.addAnnotation(x - 110, y - 45).then((ann) => {
+        if (ann) {
+          setSelectedAnnotationIds([ann.id]);
+          setSelectedNodeIds([]);
+          setSelectedZoneIds([]);
+          setSelectedLinkId(null);
+          setEditingAnnotation({ ...ann });
+        }
+      });
     } else if (itemType === 'remote_peer') {
       openCreateRemotePeerModal(x - NODE_CENTER_OFFSET, y - NODE_CENTER_OFFSET);
     } else {
@@ -486,7 +518,7 @@ export default function App() {
   };
 
   // --- Pointer / Drag / Resize / Marquee Handlers ---
-  const beginGroupDrag = (clientX, clientY, targetNodeIds, targetZoneIds) => {
+  const beginGroupDrag = (clientX, clientY, targetNodeIds, targetZoneIds, targetAnnotationIds = []) => {
     const startCanvasPos = getScaledCoordinates(clientX, clientY);
     const initialNodes = {};
     targetNodeIds.forEach((id) => {
@@ -511,7 +543,21 @@ export default function App() {
       }
     });
 
-    setDragState({ startCanvasPos, initialNodes, initialZones });
+    const initialAnnotations = {};
+    targetAnnotationIds.forEach((id) => {
+      const ann = activeAnnotations.find((a) => a.id === id);
+      if (ann) {
+        const rect = localAnnotationRects[id] || {
+          x: ann.x,
+          y: ann.y,
+          width: ann.width || 220,
+          height: ann.height || 90
+        };
+        initialAnnotations[id] = { ...rect };
+      }
+    });
+
+    setDragState({ startCanvasPos, initialNodes, initialZones, initialAnnotations });
   };
 
   const handleCanvasPointerDown = (e) => {
@@ -572,6 +618,20 @@ export default function App() {
       return;
     }
 
+    if (resizingAnnotationState) {
+      const dx = scaledPos.x - resizingAnnotationState.startCanvasPos.x;
+      const dy = scaledPos.y - resizingAnnotationState.startCanvasPos.y;
+      setLocalAnnotationRects((prev) => ({
+        ...prev,
+        [resizingAnnotationState.id]: {
+          ...resizingAnnotationState.initialRect,
+          width: Math.max(MIN_ANNOTATION_WIDTH, resizingAnnotationState.initialRect.width + dx),
+          height: Math.max(MIN_ANNOTATION_HEIGHT, resizingAnnotationState.initialRect.height + dy)
+        }
+      }));
+      return;
+    }
+
     if (dragState) {
       const dx = scaledPos.x - dragState.startCanvasPos.x;
       const dy = scaledPos.y - dragState.startCanvasPos.y;
@@ -595,6 +655,16 @@ export default function App() {
           return updated;
         });
       }
+
+      if (dragState.initialAnnotations && Object.keys(dragState.initialAnnotations).length > 0) {
+        setLocalAnnotationRects((prev) => {
+          const updated = { ...prev };
+          Object.entries(dragState.initialAnnotations).forEach(([id, initRect]) => {
+            updated[id] = { ...initRect, x: initRect.x + dx, y: initRect.y + dy };
+          });
+          return updated;
+        });
+      }
       return;
     }
 
@@ -610,6 +680,12 @@ export default function App() {
       const finalRect = localZoneRects[resizingZoneState.id];
       if (finalRect) await topology.persistZoneRect(resizingZoneState.id, finalRect);
       setResizingZoneState(null);
+    }
+
+    if (isAdmin && resizingAnnotationState) {
+      const finalRect = localAnnotationRects[resizingAnnotationState.id];
+      if (finalRect) await topology.persistAnnotationRect(resizingAnnotationState.id, finalRect);
+      setResizingAnnotationState(null);
     }
 
     if (isAdmin && dragState) {
@@ -628,6 +704,12 @@ export default function App() {
         const finalRect = localZoneRects[id];
         if (finalRect && (finalRect.x !== initRect.x || finalRect.y !== initRect.y)) {
           await topology.persistZoneRect(id, finalRect);
+        }
+      }
+      for (const [id, initRect] of Object.entries(dragState.initialAnnotations || {})) {
+        const finalRect = localAnnotationRects[id];
+        if (finalRect && (finalRect.x !== initRect.x || finalRect.y !== initRect.y)) {
+          await topology.persistAnnotationRect(id, finalRect);
         }
       }
       setDragState(null);
@@ -661,12 +743,23 @@ export default function App() {
           })
           .map((z) => z.id);
 
+        const newAnnotations = activeAnnotations
+          .filter((a) => {
+            const r = localAnnotationRects[a.id] || a;
+            const acx = r.x + (r.width || 220) / 2;
+            const acy = r.y + (r.height || 90) / 2;
+            return acx >= minX && acx <= maxX && acy >= minY && acy <= maxY;
+          })
+          .map((a) => a.id);
+
         if (selectionBox.additive) {
           setSelectedNodeIds((prev) => Array.from(new Set([...prev, ...newNodes])));
           setSelectedZoneIds((prev) => Array.from(new Set([...prev, ...newZones])));
+          setSelectedAnnotationIds((prev) => Array.from(new Set([...prev, ...newAnnotations])));
         } else {
           setSelectedNodeIds(newNodes);
           setSelectedZoneIds(newZones);
+          setSelectedAnnotationIds(newAnnotations);
         }
       }
       setSelectionBox(null);
@@ -723,7 +816,7 @@ export default function App() {
     }
 
     if (nextNodes.includes(node.id)) {
-      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones);
+      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones, selectedAnnotationIds);
       try {
         canvasWrapperRef.current?.setPointerCapture(e.pointerId);
       } catch (_) {}
@@ -780,7 +873,7 @@ export default function App() {
     }
 
     if (nextZones.includes(zone.id)) {
-      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones);
+      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones, selectedAnnotationIds);
       try {
         canvasWrapperRef.current?.setPointerCapture(e.pointerId);
       } catch (_) {}
@@ -822,6 +915,65 @@ export default function App() {
     wrapper.addEventListener('wheel', onWheel, { passive: false });
     return () => wrapper.removeEventListener('wheel', onWheel);
   }, [currentUser, loading, sites.length]);
+
+  const handleAnnotationPointerDown = (e, ann) => {
+    if (
+      !isAdmin ||
+      e.button === 1 ||
+      isSpacePressed ||
+      mode === 'pan' ||
+      mode === 'link' ||
+      mode === 'port-channel'
+    ) {
+      return;
+    }
+    e.stopPropagation();
+    setSelectedLinkId(null);
+
+    let nextNodes = selectedNodeIds;
+    let nextZones = selectedZoneIds;
+    let nextAnns = selectedAnnotationIds;
+
+    if (e.shiftKey) {
+      nextAnns = selectedAnnotationIds.includes(ann.id)
+        ? selectedAnnotationIds.filter((id) => id !== ann.id)
+        : [...selectedAnnotationIds, ann.id];
+      setSelectedAnnotationIds(nextAnns);
+    } else if (!selectedAnnotationIds.includes(ann.id)) {
+      nextNodes = [];
+      nextZones = [];
+      nextAnns = [ann.id];
+      setSelectedNodeIds(nextNodes);
+      setSelectedZoneIds(nextZones);
+      setSelectedAnnotationIds(nextAnns);
+    }
+
+    if (nextAnns.includes(ann.id)) {
+      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones, nextAnns);
+      try {
+        canvasWrapperRef.current?.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+  };
+
+  const handleAnnotationResizePointerDown = (e, ann) => {
+    if (!isAdmin) return;
+    e.stopPropagation();
+    const currentRect = localAnnotationRects[ann.id] || {
+      x: ann.x,
+      y: ann.y,
+      width: ann.width || 220,
+      height: ann.height || 90
+    };
+    setResizingAnnotationState({
+      id: ann.id,
+      startCanvasPos: getScaledCoordinates(e.clientX, e.clientY),
+      initialRect: { ...currentRect }
+    });
+    try {
+      canvasWrapperRef.current?.setPointerCapture(e.pointerId);
+    } catch (_) {}
+  };
 
   // --- Global Keyboard Shortcuts (Ctrl+K, Space, Escape, Delete) ---
   useEffect(() => {
@@ -865,6 +1017,10 @@ export default function App() {
         if (selectedZoneIds.length > 0) {
           topology.deleteZones(selectedZoneIds);
           setSelectedZoneIds([]);
+        }
+        if (selectedAnnotationIds.length > 0) {
+          topology.deleteAnnotations(selectedAnnotationIds);
+          setSelectedAnnotationIds([]);
         }
         if (selectedLinkId) {
           topology.deleteLink(selectedLinkId);
@@ -1058,6 +1214,16 @@ export default function App() {
             onAddZone={() =>
               topology.addZone(180 - panOffset.x / zoomScale, 140 - panOffset.y / zoomScale)
             }
+            onAddAnnotation={() =>
+              topology
+                .addAnnotation(220 - panOffset.x / zoomScale, 160 - panOffset.y / zoomScale)
+                .then((ann) => {
+                  if (ann) {
+                    setSelectedAnnotationIds([ann.id]);
+                    setEditingAnnotation({ ...ann });
+                  }
+                })
+            }
           />
         )}
 
@@ -1070,11 +1236,14 @@ export default function App() {
           mode={mode}
           isDragging={Boolean(dragState)}
           zones={activeZones}
+          annotations={activeAnnotations}
           nodes={activeNodes}
           links={activeLinks}
           localZoneRects={localZoneRects}
+          localAnnotationRects={localAnnotationRects}
           localNodePositions={localNodePositions}
           selectedZoneIds={selectedZoneIds}
+          selectedAnnotationIds={selectedAnnotationIds}
           selectedNodeIds={selectedNodeIds}
           selectedLinkId={selectedLinkId}
           highlightedNodeId={highlightedNodeId}
@@ -1095,6 +1264,16 @@ export default function App() {
           onDeleteZone={(id) => {
             topology.deleteZones([id]);
             setSelectedZoneIds((prev) => prev.filter((zId) => zId !== id));
+          }}
+          onAnnotationPointerDown={handleAnnotationPointerDown}
+          onAnnotationResizePointerDown={handleAnnotationResizePointerDown}
+          onEditAnnotation={(ann) => {
+            setDragState(null);
+            setEditingAnnotation({ ...ann });
+          }}
+          onDeleteAnnotation={(id) => {
+            topology.deleteAnnotations([id]);
+            setSelectedAnnotationIds((prev) => prev.filter((aId) => aId !== id));
           }}
           onSelectLink={(id) => {
             setSelectedLinkId(id);
@@ -1135,6 +1314,7 @@ export default function App() {
           onDeleteSelectedGroup={() => {
             topology.deleteNodes(selectedNodeIds);
             topology.deleteZones(selectedZoneIds);
+            topology.deleteAnnotations(selectedAnnotationIds);
             clearAllSelections();
           }}
           onClearSelections={clearAllSelections}
@@ -1260,6 +1440,24 @@ export default function App() {
             setSelectedZoneIds((prev) => prev.filter((zId) => zId !== id));
           }}
           onClose={() => setEditingZone(null)}
+        />
+      )}
+
+      {isAdmin && (
+        <AnnotationModal
+          annotation={editingAnnotation}
+          onChange={setEditingAnnotation}
+          onSave={async (e) => {
+            e.preventDefault();
+            if (!editingAnnotation) return;
+            await topology.updateAnnotationDetails(editingAnnotation.id, editingAnnotation);
+            setEditingAnnotation(null);
+          }}
+          onDelete={(id) => {
+            topology.deleteAnnotations([id]);
+            setSelectedAnnotationIds((prev) => prev.filter((aId) => aId !== id));
+          }}
+          onClose={() => setEditingAnnotation(null)}
         />
       )}
 

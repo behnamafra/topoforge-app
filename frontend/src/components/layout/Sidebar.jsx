@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, StickyNote } from 'lucide-react';
 import { DEVICE_TYPES, ZoneBoxIcon, RemotePeerIcon } from '../icons/DeviceIcons';
 
 export default function Sidebar({
@@ -7,7 +7,8 @@ export default function Sidebar({
   onToggle,
   onDragStart,
   onAddRemotePeer,
-  onAddZone
+  onAddZone,
+  onAddAnnotation
 }) {
   return (
     <aside
@@ -114,6 +115,30 @@ export default function Sidebar({
                 </span>
                 <span className="text-[10px] text-neutral-500 block whitespace-nowrap">
                   Drag or click to add
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div
+            draggable
+            onDragStart={(e) => onDragStart(e, 'text_note')}
+            onClick={onAddAnnotation}
+            title="Text Annotation (Drag or Click to add VLAN/Routing notes)"
+            className={`flex items-center ${
+              isOpen ? 'gap-4 p-2.5' : 'justify-center p-2'
+            } bg-[#1e1e1e] border border-dashed border-amber-500/45 rounded-xl hover:border-amber-400 hover:bg-neutral-800 transition-all cursor-grab active:cursor-grabbing group`}
+          >
+            <div className={`${isOpen ? 'w-11 h-11' : 'w-10 h-10'} flex-shrink-0 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center`}>
+              <StickyNote className="w-5 h-5 text-amber-400" />
+            </div>
+            {isOpen && (
+              <div className="overflow-hidden">
+                <span className="font-medium text-sm text-amber-300 group-hover:text-amber-200 block whitespace-nowrap">
+                  Text Note
+                </span>
+                <span className="text-[10px] text-neutral-500 block whitespace-nowrap">
+                  VLAN & routing labels
                 </span>
               </div>
             )}

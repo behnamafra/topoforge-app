@@ -76,3 +76,75 @@ export const NETBOX_STATUS_STYLES = {
   staged: { label: 'Staged', dot: 'bg-amber-400', hex: '#fbbf24', badge: 'bg-amber-500/15 text-amber-300 border-amber-500/40' },
   decommissioning: { label: 'Decommissioning', dot: 'bg-neutral-400', hex: '#a3a3a3', badge: 'bg-neutral-500/15 text-neutral-300 border-neutral-500/40' }
 };
+
+export const MIN_ANNOTATION_WIDTH = 120;
+export const MIN_ANNOTATION_HEIGHT = 54;
+
+export const ANNOTATION_COLORS = {
+  amber: {
+    label: 'Amber Note',
+    swatch: 'bg-amber-500',
+    border: 'border-amber-500/55',
+    selectedBorder: 'border-amber-400 ring-2 ring-amber-500/35',
+    bg: 'bg-amber-950/75',
+    text: 'text-amber-100',
+    hex: '#f59e0b',
+    bgHex: 'rgba(69, 26, 3, 0.82)',
+    textHex: '#fef3c7'
+  },
+  slate: {
+    label: 'Dark Slate',
+    swatch: 'bg-neutral-500',
+    border: 'border-neutral-600/70',
+    selectedBorder: 'border-blue-400 ring-2 ring-blue-500/35',
+    bg: 'bg-neutral-900/85',
+    text: 'text-neutral-100',
+    hex: '#71717a',
+    bgHex: 'rgba(24, 24, 27, 0.88)',
+    textHex: '#f4f4f5'
+  },
+  blue: {
+    label: 'Blue Info',
+    swatch: 'bg-blue-500',
+    border: 'border-blue-500/55',
+    selectedBorder: 'border-blue-400 ring-2 ring-blue-500/35',
+    bg: 'bg-blue-950/75',
+    text: 'text-blue-100',
+    hex: '#3b82f6',
+    bgHex: 'rgba(23, 37, 84, 0.82)',
+    textHex: '#dbeafe'
+  },
+  emerald: {
+    label: 'Green / OK',
+    swatch: 'bg-emerald-500',
+    border: 'border-emerald-500/55',
+    selectedBorder: 'border-emerald-400 ring-2 ring-emerald-500/35',
+    bg: 'bg-emerald-950/75',
+    text: 'text-emerald-100',
+    hex: '#10b981',
+    bgHex: 'rgba(2, 44, 34, 0.82)',
+    textHex: '#d1fae5'
+  },
+  red: {
+    label: 'Red / Alert',
+    swatch: 'bg-red-500',
+    border: 'border-red-500/55',
+    selectedBorder: 'border-red-400 ring-2 ring-red-500/35',
+    bg: 'bg-red-950/75',
+    text: 'text-red-100',
+    hex: '#ef4444',
+    bgHex: 'rgba(69, 10, 10, 0.82)',
+    textHex: '#fee2e2'
+  },
+  purple: {
+    label: 'Purple / VLAN',
+    swatch: 'bg-purple-500',
+    border: 'border-purple-500/55',
+    selectedBorder: 'border-purple-400 ring-2 ring-purple-500/35',
+    bg: 'bg-purple-950/75',
+    text: 'text-purple-100',
+    hex: '#a855f7',
+    bgHex: 'rgba(59, 7, 100, 0.82)',
+    textHex: '#f3e8ff'
+  }
+};

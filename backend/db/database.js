@@ -70,6 +70,18 @@ db.exec(`
     role TEXT NOT NULL DEFAULT 'viewer',
     createdAt INTEGER
   );
+  CREATE TABLE IF NOT EXISTS annotations (
+    id TEXT PRIMARY KEY,
+    siteId TEXT,
+    text TEXT DEFAULT '',
+    color TEXT DEFAULT 'amber',
+    fontSize INTEGER DEFAULT 13,
+    borderStyle TEXT DEFAULT 'solid',
+    x REAL,
+    y REAL,
+    width REAL DEFAULT 220,
+    height REAL DEFAULT 90
+  );
 `);
 
 // Safe migrations helper for existing SQLite databases & future modules

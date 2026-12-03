@@ -2,6 +2,7 @@ import {
   NODE_SIZE,
   NODE_CENTER_OFFSET,
   ZONE_COLORS,
+  ANNOTATION_COLORS,
   NETBOX_STATUS_STYLES
 } from '../constants/topology';
 import { getDeviceIconInnerSvg } from '../components/icons/DeviceIcons';
@@ -48,8 +49,10 @@ export function exportSiteAsJson({
   nodes,
   links,
   zones,
+  annotations = [],
   localNodePositions,
-  localZoneRects
+  localZoneRects,
+  localAnnotationRects = {}
 }) {
   const payload = {
     version: '1.1',
@@ -85,6 +88,20 @@ export function exportSiteAsJson({
         remoteDeviceType: n.remoteDeviceType || ''
       };
     }),
+    annotations: annotations.map((a) => {
+      const r = localAnnotationRects[a.id] || a;
+      return {
+        id: a.id,
+        text: a.text || '',
+        color: a.color || 'amber',
+        fontSize: a.fontSize || 13,
+        borderStyle: a.borderStyle || 'solid',
+        x: r.x,
+        y: r.y,
+        width: r.width || 220,
+        height: r.height || 90
+      };
+    }),
     links: links.map((l) => ({
       id: l.id,
       sourceId: l.sourceId,
@@ -102,7 +119,7 @@ export function exportSiteAsJson({
   triggerDownload(blob, `${sanitizeFilename(site?.name)}.json`);
 }
 
-function buildTopologySvg({ site, nodes, links, zones, localNodePositions, localZoneRects }) {
+function buildTopologySvg({ site, nodes, links, zones, annotations = [], localNodePositions, localZoneRects, localAnnotationRects = {} }) {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -122,6 +139,14 @@ function buildTopologySvg({ site, nodes, links, zones, localNodePositions, local
     minY = Math.min(minY, r.y - 20);
     maxX = Math.max(maxX, r.x + r.width + 20);
     maxY = Math.max(maxY, r.y + r.height + 20);
+  });
+
+  annotations.forEach((a) => {
+    const r = localAnnotationRects[a.id] || a;
+    minX = Math.min(minX, r.x - 15);
+    minY = Math.min(minY, r.y - 15);
+    maxX = Math.max(maxX, r.x + (r.width || 220) + 15);
+    maxY = Math.max(maxY, r.y + (r.height || 90) + 15);
   });
 
   if (!Number.isFinite(minX)) {
@@ -282,11 +307,44 @@ function buildTopologySvg({ site, nodes, links, zones, localNodePositions, local
 
   const siteHeader = escapeXml(site?.name || 'TopoForge Diagram');
 
+  const annotationsSvg = annotations
+    .map((a) => {
+      const r = localAnnotationRects[a.id] || a;
+      const w = r.width || 220;
+      const h = r.height || 90;
+      const theme = ANNOTATION_COLORS[a.color] || ANNOTATION_COLORS.amber;
+      const fontSize = a.fontSize || 13;
+      const lineHeight = Math.round(fontSize * 1.35);
+      const isBorderless = a.borderStyle === 'none';
+      const dash = a.borderStyle === 'dashed' ? 'stroke-dasharray="5,4"' : '';
+
+      const boxMarkup = isBorderless
+        ? ''
+        : `<rect x="${r.x}" y="${r.y}" width="${w}" height="${h}" rx="10" fill="${theme.bgHex}" stroke="${theme.hex}" stroke-width="1.4" ${dash} />`;
+
+      const lines = String(a.text || '').split(/\r?\n/);
+      const tspans = lines
+        .map((line, idx) => {
+          const dy = idx === 0 ? 0 : lineHeight;
+          return `<tspan x="${r.x + 12}" dy="${dy}">${escapeXml(line || ' ')}</tspan>`;
+        })
+        .join('');
+
+      return `
+        <g>
+          ${boxMarkup}
+          <text x="${r.x + 12}" y="${r.y + 12 + fontSize}" fill="${theme.textHex}"
+                font-family="sans-serif" font-size="${fontSize}" font-weight="500">${tspans}</text>
+        </g>`;
+    })
+    .join('\n');
+
   const svg = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${vbX} ${vbY} ${width} ${height}">
   <rect x="${vbX}" y="${vbY}" width="${width}" height="${height}" fill="#1e1e1e" />
   <text x="${vbX + 20}" y="${vbY + 26}" fill="#9ca3af" font-family="sans-serif" font-size="13" font-weight="600">${siteHeader}</text>
   ${zonesSvg}
+  ${annotationsSvg}
   ${linksSvg}
   ${nodesSvg}
 </svg>`;

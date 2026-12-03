@@ -3,6 +3,7 @@ import { Trash2, Eye } from 'lucide-react';
 import ZonesLayer from './ZonesLayer';
 import LinksLayer from './LinksLayer';
 import NodesLayer from './NodesLayer';
+import AnnotationsLayer from './AnnotationsLayer';
 
 export default function TopologyCanvas({
   canvasWrapperRef,
@@ -13,11 +14,14 @@ export default function TopologyCanvas({
   mode,
   isDragging,
   zones,
+  annotations = [],
   nodes,
   links,
   localZoneRects,
+  localAnnotationRects = {},
   localNodePositions,
   selectedZoneIds,
+  selectedAnnotationIds = [],
   selectedNodeIds,
   selectedLinkId,
   highlightedNodeId,
@@ -33,6 +37,10 @@ export default function TopologyCanvas({
   onZoneResizePointerDown,
   onEditZone,
   onDeleteZone,
+  onAnnotationPointerDown,
+  onAnnotationResizePointerDown,
+  onEditAnnotation,
+  onDeleteAnnotation,
   onSelectLink,
   onEditLink,
   onDeleteLink,
@@ -44,7 +52,7 @@ export default function TopologyCanvas({
   onDeleteSelectedGroup,
   onClearSelections
 }) {
-  const totalSelectedCount = selectedNodeIds.length + selectedZoneIds.length;
+  const totalSelectedCount = selectedNodeIds.length + selectedZoneIds.length + selectedAnnotationIds.length;
 
   return (
     <>
@@ -82,6 +90,18 @@ export default function TopologyCanvas({
             onZoneResizePointerDown={onZoneResizePointerDown}
             onEditZone={onEditZone}
             onDeleteZone={onDeleteZone}
+          />
+
+          {/* Layer 1.5: Free-form Text Annotations */}
+          <AnnotationsLayer
+            annotations={annotations}
+            localAnnotationRects={localAnnotationRects}
+            selectedAnnotationIds={selectedAnnotationIds}
+            isAdmin={isAdmin}
+            onAnnotationPointerDown={onAnnotationPointerDown}
+            onAnnotationResizePointerDown={onAnnotationResizePointerDown}
+            onEditAnnotation={onEditAnnotation}
+            onDeleteAnnotation={onDeleteAnnotation}
           />
 
           {/* Layer 2: Links & Port-Channels */}
