@@ -19,12 +19,13 @@ function getHierarchicalTier(node) {
     case 'switch_l3':
       return 2;
     case 'switch_l2':
-    case 'fex':
       return 3;
+    case 'fex':
+      return 4;
     case 'server':
     case 'pc':
     default:
-      return 4;
+      return 5;
   }
 }
 

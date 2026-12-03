@@ -200,7 +200,7 @@ export default function FloatingCanvasControls({
                       Hierarchical (Spine-Leaf)
                     </div>
                     <div className="text-[11px] text-neutral-400 leading-snug mt-0.5">
-                      Top-down tiers: WAN → Router/FW → L3 → L2 → Servers
+                      Top-down tiers: WAN → Router/FW → L3 → L2 → FEX → Servers
                     </div>
                   </div>
                 </button>
