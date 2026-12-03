@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState, useCallback } from 'react';
 import { Trash2, Eye } from 'lucide-react';
 import ZonesLayer from './ZonesLayer';
 import LinksLayer from './LinksLayer';
 import NodesLayer from './NodesLayer';
 import AnnotationsLayer from './AnnotationsLayer';
 import FloatingCanvasControls from './FloatingCanvasControls';
+import CanvasContextMenu from './CanvasContextMenu';
 
 export default function TopologyCanvas({
   canvasWrapperRef,
@@ -59,6 +60,9 @@ export default function TopologyCanvas({
   onNodeDoubleClick,
   onJumpToRemoteSite,
   onDeleteNode,
+  onDuplicateNode,
+  onQuickUpdateLink,
+  showToast,
   onAlignSelected,
   onDeleteSelectedGroup,
   onZoomIn,
@@ -76,7 +80,30 @@ export default function TopologyCanvas({
   onResetLayers,
   onClearSelections
 }) {
+  const [contextMenu, setContextMenu] = useState(null);
   const totalSelectedCount = selectedNodeIds.length + selectedZoneIds.length + selectedAnnotationIds.length;
+
+  const handleNodeContextMenu = useCallback((e, node) => {
+    setContextMenu({
+      type: 'node',
+      x: e.clientX,
+      y: e.clientY,
+      item: node
+    });
+  }, []);
+
+  const handleLinkContextMenu = useCallback(
+    (e, link) => {
+      onSelectLink?.(link.id);
+      setContextMenu({
+        type: 'link',
+        x: e.clientX,
+        y: e.clientY,
+        item: link
+      });
+    },
+    [onSelectLink]
+  );
 
   return (
     <>
@@ -85,7 +112,10 @@ export default function TopologyCanvas({
         ref={canvasWrapperRef}
         onDragOver={onDragOver}
         onDrop={onDrop}
-        onPointerDown={onPointerDown}
+        onPointerDown={(e) => {
+          if (contextMenu) setContextMenu(null);
+          onPointerDown(e);
+        }}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
@@ -145,6 +175,7 @@ export default function TopologyCanvas({
             showPortLabels={layerVisibility.portLabels}
             showLinkBadges={layerVisibility.linkBadges}
             onSelectLink={onSelectLink}
+            onLinkContextMenu={handleLinkContextMenu}
             onEditLink={onEditLink}
             onDeleteLink={onDeleteLink}
           />
@@ -163,6 +194,7 @@ export default function TopologyCanvas({
             onNodePointerDown={onNodePointerDown}
             onNodePointerUp={onNodePointerUp}
             onNodeDoubleClick={onNodeDoubleClick}
+            onNodeContextMenu={handleNodeContextMenu}
             onJumpToRemoteSite={onJumpToRemoteSite}
             onDeleteNode={onDeleteNode}
           />
@@ -374,6 +406,20 @@ export default function TopologyCanvas({
         layerVisibility={layerVisibility}
         onToggleLayer={onToggleLayer}
         onResetLayers={onResetLayers}
+      />
+
+      <CanvasContextMenu
+        menu={contextMenu}
+        nodes={nodes}
+        isAdmin={isAdmin}
+        onClose={() => setContextMenu(null)}
+        onEditNode={onNodeDoubleClick}
+        onDuplicateNode={onDuplicateNode}
+        onDeleteNode={onDeleteNode}
+        onEditLink={onEditLink}
+        onQuickUpdateLink={onQuickUpdateLink}
+        onDeleteLink={onDeleteLink}
+        onToast={showToast}
       />
 
       {/* Floating Mode Status Pill */}

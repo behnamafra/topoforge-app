@@ -15,6 +15,7 @@ export default function LinksLayer({
   showPortLabels = true,
   showLinkBadges = true,
   onSelectLink,
+  onLinkContextMenu,
   onEditLink,
   onDeleteLink
 }) {
@@ -78,6 +79,11 @@ export default function LinksLayer({
           return (
             <g
               key={link.id}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onLinkContextMenu?.(e, link);
+              }}
               className="pointer-events-auto cursor-pointer group"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {

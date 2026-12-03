@@ -1231,6 +1231,43 @@ export default function App() {
     ]
   );
 
+  const handleDuplicateNode = useCallback(
+    async (sourceNode) => {
+      if (!isAdmin || !sourceNode || sourceNode.type === 'remote_peer') return;
+      const pos = localNodePositions[sourceNode.id] || { x: sourceNode.x, y: sourceNode.y };
+      const nextX = pos.x + 48;
+      const nextY = pos.y + 48;
+      const copyName = `${sourceNode.name} (Copy)`;
+
+      await runWithUndo(`Duplicate ${sourceNode.name}`, async () => {
+        const created = await topology.addNode(sourceNode.type, nextX, nextY, {
+          name: copyName,
+          description: sourceNode.description || '',
+          url: sourceNode.url || ''
+        });
+        if (created) {
+          setSelectedNodeIds([created.id]);
+        }
+      });
+
+      showToast(`Duplicated "${sourceNode.name}"`);
+    },
+    [isAdmin, localNodePositions, runWithUndo, topology, setSelectedNodeIds, showToast]
+  );
+
+  const handleQuickUpdateLink = useCallback(
+    async (link, patch) => {
+      if (!isAdmin || !link) return;
+      await runWithUndo('Update Link Style', async () => {
+        await topology.updateLinkDetails(link.id, {
+          ...link,
+          ...patch
+        });
+      });
+    },
+    [isAdmin, runWithUndo, topology]
+  );
+
   const handleToggleSnapToGrid = useCallback(() => {
     setSnapToGrid((prev) => {
       const next = !prev;
@@ -1709,6 +1746,9 @@ export default function App() {
           onRedo={undoRedo.redo}
           onToggleLayer={handleToggleLayer}
           onResetLayers={handleResetLayers}
+          onDuplicateNode={handleDuplicateNode}
+          onQuickUpdateLink={handleQuickUpdateLink}
+          showToast={showToast}
           onClearSelections={clearAllSelections}
         />
       </div>

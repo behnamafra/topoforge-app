@@ -14,6 +14,7 @@ export default function NodesLayer({
   isDragging,
   showNetboxBadges = true,
   onNodePointerDown,
+  onNodeContextMenu,
   onNodePointerUp,
   onNodeDoubleClick,
   onJumpToRemoteSite,
@@ -58,6 +59,11 @@ export default function NodesLayer({
             onDoubleClick={(e) => {
               e.stopPropagation();
               onNodeDoubleClick(node);
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onNodeContextMenu?.(e, node);
             }}
             title={hoverTitle || (isAdmin ? 'Double-click to edit' : 'Double-click to inspect')}
             className="absolute select-none group"
