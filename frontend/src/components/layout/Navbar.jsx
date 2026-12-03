@@ -27,7 +27,9 @@ import {
   FileCode2,
   FileJson,
   Undo2,
-  Redo2
+  Redo2,
+  Layers,
+  Check
 } from 'lucide-react';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 
@@ -66,17 +68,25 @@ export default function Navbar({
   canRedo = false,
   onUndo,
   onRedo,
+  layerVisibility = { portLabels: true, linkBadges: true, zones: true, annotations: true, netboxBadges: true },
+  onToggleLayer,
+  onResetLayers,
   onOpenUsers,
   onLogout
 }) {
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const fileInputRef = useRef(null);
+  const [layersMenuOpen, setLayersMenuOpen] = useState(false);
   const exportMenuRef = useRef(null);
+  const layersMenuRef = useRef(null);
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
       if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
         setExportMenuOpen(false);
+      }
+      if (layersMenuRef.current && !layersMenuRef.current.contains(e.target)) {
+        setLayersMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
@@ -276,6 +286,87 @@ export default function Navbar({
               />
             </>
           )}
+        </div>
+
+        {/* View & Layer Visibility Toggles */}
+        <div className="relative" ref={layersMenuRef}>
+          {(() => {
+            const layerItems = [
+              { key: 'portLabels', label: 'Port Labels' },
+              { key: 'linkBadges', label: 'Link Labels & Capacity' },
+              { key: 'zones', label: 'Zone Boxes' },
+              { key: 'annotations', label: 'Text Annotations' },
+              { key: 'netboxBadges', label: 'NetBox Status & Links' }
+            ];
+            const activeCount = layerItems.filter((item) => layerVisibility[item.key]).length;
+            const hasHiddenLayers = activeCount < layerItems.length;
+
+            return (
+              <>
+                <button
+                  onClick={() => setLayersMenuOpen((prev) => !prev)}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                    hasHiddenLayers
+                      ? 'bg-amber-500/15 border-amber-500/45 text-amber-200 hover:bg-amber-500/25'
+                      : 'bg-[#1e1e1e] border-neutral-800 text-neutral-300 hover:text-white hover:bg-neutral-800'
+                  }`}
+                  title="Toggle visibility of canvas layers & labels"
+                >
+                  <Layers className={`w-3.5 h-3.5 ${hasHiddenLayers ? 'text-amber-400' : 'text-blue-400'}`} />
+                  <span className="hidden xl:inline">Layers</span>
+                  {hasHiddenLayers && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-500/25 text-amber-200 text-[10px] font-semibold">
+                      {activeCount}/{layerItems.length}
+                    </span>
+                  )}
+                  <ChevronDown className="w-3 h-3 text-neutral-500" />
+                </button>
+
+                {layersMenuOpen && (
+                  <div className="fixed mt-2 w-56 bg-[#252526] border border-neutral-700 rounded-xl shadow-2xl py-2 z-[120]">
+                    <div className="px-3.5 pb-1.5 mb-1 border-b border-neutral-800 flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                        Canvas Layers
+                      </span>
+                      {hasHiddenLayers && (
+                        <button
+                          type="button"
+                          onClick={onResetLayers}
+                          className="text-[11px] text-blue-400 hover:text-blue-300 font-medium"
+                        >
+                          Show All
+                        </button>
+                      )}
+                    </div>
+                    {layerItems.map((item) => {
+                      const enabled = Boolean(layerVisibility[item.key]);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => onToggleLayer(item.key)}
+                          className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <span className={enabled ? 'text-neutral-100' : 'text-neutral-500'}>
+                            {item.label}
+                          </span>
+                          <span
+                            className={`w-4 h-4 rounded flex items-center justify-center border transition-colors ${
+                              enabled
+                                ? 'bg-blue-600 border-blue-500 text-white'
+                                : 'bg-neutral-900 border-neutral-700 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
 
         {/* Zoom & Fit-to-Screen Controls */}

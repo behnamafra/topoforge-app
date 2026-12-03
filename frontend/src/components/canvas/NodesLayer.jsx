@@ -12,6 +12,7 @@ export default function NodesLayer({
   isAdmin,
   mode,
   isDragging,
+  showNetboxBadges = true,
   onNodePointerDown,
   onNodePointerUp,
   onNodeDoubleClick,
@@ -94,14 +95,14 @@ export default function NodesLayer({
               <Icon />
             </div>
 
-            {nbStatusStyle && (
+            {showNetboxBadges && nbStatusStyle && (
               <span
                 title={`NetBox Status: ${nbStatusStyle.label}`}
                 className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#1e1e1e] ${nbStatusStyle.dot} shadow z-40`}
               />
             )}
 
-            {node.url && (
+            {showNetboxBadges && node.url && (
               <button
                 onPointerDown={(e) => {
                   e.stopPropagation();

@@ -31,6 +31,24 @@ import UsersModal from './components/modals/UsersModal';
 import QuickSearchModal from './components/modals/QuickSearchModal';
 import SiteModals from './components/modals/SiteModals';
 
+const LAYER_VISIBILITY_STORAGE_KEY = 'topoforge_layer_visibility';
+const DEFAULT_LAYER_VISIBILITY = {
+  portLabels: true,
+  linkBadges: true,
+  zones: true,
+  annotations: true,
+  netboxBadges: true
+};
+
+function loadSavedLayerVisibility() {
+  try {
+    const raw = localStorage.getItem(LAYER_VISIBILITY_STORAGE_KEY);
+    return raw ? { ...DEFAULT_LAYER_VISIBILITY, ...JSON.parse(raw) } : { ...DEFAULT_LAYER_VISIBILITY };
+  } catch (_) {
+    return { ...DEFAULT_LAYER_VISIBILITY };
+  }
+}
+
 const VIEWPORTS_STORAGE_KEY = 'topoforge_site_viewports';
 
 function loadSavedViewports() {
@@ -160,6 +178,7 @@ export default function App() {
     }
   });
   const [alignmentGuides, setAlignmentGuides] = useState([]);
+  const [layerVisibility, setLayerVisibility] = useState(() => loadSavedLayerVisibility());
   const [resizingZoneState, setResizingZoneState] = useState(null);
   const [resizingAnnotationState, setResizingAnnotationState] = useState(null);
   const [connectingState, setConnectingState] = useState(null);
@@ -885,7 +904,7 @@ export default function App() {
           })
           .map((n) => n.id);
 
-        const newZones = activeZones
+        const newZones = (layerVisibility.zones ? activeZones : [])
           .filter((z) => {
             const r = localZoneRects[z.id] || z;
             const zcx = r.x + r.width / 2;
@@ -897,7 +916,7 @@ export default function App() {
           })
           .map((z) => z.id);
 
-        const newAnnotations = activeAnnotations
+        const newAnnotations = (layerVisibility.annotations ? activeAnnotations : [])
           .filter((a) => {
             const r = localAnnotationRects[a.id] || a;
             const acx = r.x + (r.width || 220) / 2;
@@ -1133,6 +1152,24 @@ export default function App() {
       canvasWrapperRef.current?.setPointerCapture(e.pointerId);
     } catch (_) {}
   };
+
+  const handleToggleLayer = useCallback((layerKey) => {
+    setLayerVisibility((prev) => {
+      const next = { ...prev, [layerKey]: !prev[layerKey] };
+      try {
+        localStorage.setItem(LAYER_VISIBILITY_STORAGE_KEY, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  }, []);
+
+  const handleResetLayers = useCallback(() => {
+    const next = { ...DEFAULT_LAYER_VISIBILITY };
+    setLayerVisibility(next);
+    try {
+      localStorage.setItem(LAYER_VISIBILITY_STORAGE_KEY, JSON.stringify(next));
+    } catch (_) {}
+  }, []);
 
   const handleToggleSnapToGrid = useCallback(() => {
     setSnapToGrid((prev) => {
@@ -1466,6 +1503,9 @@ export default function App() {
         canRedo={undoRedo.canRedo}
         onUndo={undoRedo.undo}
         onRedo={undoRedo.redo}
+        layerVisibility={layerVisibility}
+        onToggleLayer={handleToggleLayer}
+        onResetLayers={handleResetLayers}
         onOpenUsers={() => setShowUsersModal(true)}
         onLogout={handleLogout}
       />
@@ -1522,6 +1562,7 @@ export default function App() {
           selectionBox={selectionBox}
           alignmentGuides={alignmentGuides}
           snapToGrid={snapToGrid}
+          layerVisibility={layerVisibility}
           onDragOver={handleDragOver}
           onDrop={handleDrop}
           onPointerDown={handleCanvasPointerDown}

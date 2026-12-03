@@ -30,6 +30,13 @@ export default function TopologyCanvas({
   selectionBox,
   alignmentGuides = [],
   snapToGrid = false,
+  layerVisibility = {
+    portLabels: true,
+    linkBadges: true,
+    zones: true,
+    annotations: true,
+    netboxBadges: true
+  },
   onDragOver,
   onDrop,
   onPointerDown,
@@ -84,28 +91,32 @@ export default function TopologyCanvas({
           }}
         >
           {/* Layer 1: Zone Boxes */}
-          <ZonesLayer
-            zones={zones}
-            localZoneRects={localZoneRects}
-            selectedZoneIds={selectedZoneIds}
-            isAdmin={isAdmin}
-            onZonePointerDown={onZonePointerDown}
-            onZoneResizePointerDown={onZoneResizePointerDown}
-            onEditZone={onEditZone}
-            onDeleteZone={onDeleteZone}
-          />
+          {layerVisibility.zones && (
+            <ZonesLayer
+              zones={zones}
+              localZoneRects={localZoneRects}
+              selectedZoneIds={selectedZoneIds}
+              isAdmin={isAdmin}
+              onZonePointerDown={onZonePointerDown}
+              onZoneResizePointerDown={onZoneResizePointerDown}
+              onEditZone={onEditZone}
+              onDeleteZone={onDeleteZone}
+            />
+          )}
 
           {/* Layer 1.5: Free-form Text Annotations */}
-          <AnnotationsLayer
-            annotations={annotations}
-            localAnnotationRects={localAnnotationRects}
-            selectedAnnotationIds={selectedAnnotationIds}
-            isAdmin={isAdmin}
-            onAnnotationPointerDown={onAnnotationPointerDown}
-            onAnnotationResizePointerDown={onAnnotationResizePointerDown}
-            onEditAnnotation={onEditAnnotation}
-            onDeleteAnnotation={onDeleteAnnotation}
-          />
+          {layerVisibility.annotations && (
+            <AnnotationsLayer
+              annotations={annotations}
+              localAnnotationRects={localAnnotationRects}
+              selectedAnnotationIds={selectedAnnotationIds}
+              isAdmin={isAdmin}
+              onAnnotationPointerDown={onAnnotationPointerDown}
+              onAnnotationResizePointerDown={onAnnotationResizePointerDown}
+              onEditAnnotation={onEditAnnotation}
+              onDeleteAnnotation={onDeleteAnnotation}
+            />
+          )}
 
           {/* Layer 2: Links & Port-Channels */}
           <LinksLayer
@@ -117,6 +128,8 @@ export default function TopologyCanvas({
             mode={mode}
             connectingState={connectingState}
             mousePos={mousePos}
+            showPortLabels={layerVisibility.portLabels}
+            showLinkBadges={layerVisibility.linkBadges}
             onSelectLink={onSelectLink}
             onEditLink={onEditLink}
             onDeleteLink={onDeleteLink}
@@ -132,6 +145,7 @@ export default function TopologyCanvas({
             isAdmin={isAdmin}
             mode={mode}
             isDragging={isDragging}
+            showNetboxBadges={layerVisibility.netboxBadges}
             onNodePointerDown={onNodePointerDown}
             onNodePointerUp={onNodePointerUp}
             onNodeDoubleClick={onNodeDoubleClick}

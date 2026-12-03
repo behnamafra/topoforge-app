@@ -12,6 +12,8 @@ export default function LinksLayer({
   mode,
   connectingState,
   mousePos,
+  showPortLabels = true,
+  showLinkBadges = true,
   onSelectLink,
   onEditLink,
   onDeleteLink
@@ -156,7 +158,7 @@ export default function LinksLayer({
                 />
               )}
 
-              {link.sourcePort && geom.len > 65 && (
+              {showPortLabels && link.sourcePort && geom.len > 65 && (
                 <g transform={`translate(${geom.srcPortX}, ${geom.srcPortY})`}>
                   <rect
                     x={-(link.sourcePort.length * 3.2 + 5)}
@@ -180,7 +182,7 @@ export default function LinksLayer({
                 </g>
               )}
 
-              {link.targetPort && geom.len > 65 && (
+              {showPortLabels && link.targetPort && geom.len > 65 && (
                 <g transform={`translate(${geom.dstPortX}, ${geom.dstPortY})`}>
                   <rect
                     x={-(link.targetPort.length * 3.2 + 5)}
@@ -204,7 +206,7 @@ export default function LinksLayer({
                 </g>
               )}
 
-              {centerBadgeText && (
+              {showLinkBadges && centerBadgeText && (
                 <g transform={`translate(${geom.midX}, ${isPortChannel ? geom.midY - 20 : geom.midY})`}>
                   <rect
                     x={-(centerBadgeText.length * 3.4 + 7)}
