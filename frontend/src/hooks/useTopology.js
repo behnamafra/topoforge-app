@@ -214,31 +214,29 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         y: rawY
       };
 
-      setNodes((prev) => [...prev, node]);
-      setLocalNodePositions((prev) => ({ ...prev, [node.id]: { x: rawX, y: rawY } }));
-
       const payload = customFields?.createInNetbox
         ? { ...node, createInNetbox: customFields.createInNetbox }
         : node;
 
-      const res = await apiFetch('/nodes', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      }).catch((err) => ({ error: err.message }));
+      try {
+        const res = await apiFetch('/nodes', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
 
-      if (res?.node) {
-        setNodes((prev) => prev.map((n) => (n.id === node.id ? { ...n, ...res.node } : n)));
+        const finalNode = res?.node ? { ...node, ...res.node } : node;
+        setNodes((prev) => [...prev, finalNode]);
+        setLocalNodePositions((prev) => ({ ...prev, [finalNode.id]: { x: rawX, y: rawY } }));
+
+        if (res?.netboxSync?.status === 'created') {
+          showToast?.(`Device "${finalNode.name}" created & registered in NetBox (ID #${res.netboxSync.deviceId})`);
+        }
+
+        return finalNode;
+      } catch (err) {
+        showToast?.(err.message || 'Failed to add device');
+        return null;
       }
-
-      if (res?.netboxSync?.status === 'created') {
-        showToast?.(`Device "${node.name}" created & registered in NetBox (ID #${res.netboxSync.deviceId})`);
-      } else if (res?.netboxSync?.status === 'attached') {
-        showToast?.(`Device "${node.name}" attached to existing NetBox device (ID #${res.netboxSync.deviceId})`);
-      } else if (res?.netboxSync?.status === 'error') {
-        showToast?.(`Added to map, NetBox error: ${res.netboxSync.message}`);
-      }
-
-      return res?.node ? { ...node, ...res.node } : node;
     },
     [isAdmin, activeSiteId, nodes, showToast]
   );

@@ -9,6 +9,8 @@ import {
   Loader2,
   Search,
   ShieldCheck,
+  AlertTriangle,
+  CheckCircle2,
   Router,
   Layers,
   Network,
@@ -18,6 +20,7 @@ import {
   Cloud,
   Monitor
 } from 'lucide-react';
+import { API_BASE, TOKEN_STORAGE_KEY, NETBOX_STATUS_STYLES } from '../../constants/topology';
 
 const DEVICE_ICON_OPTIONS = [
   { value: 'router', label: 'Router', Icon: Router },
@@ -29,7 +32,6 @@ const DEVICE_ICON_OPTIONS = [
   { value: 'cloud', label: 'Cloud', Icon: Cloud },
   { value: 'pc', label: 'End Device', Icon: Monitor }
 ];
-import { API_BASE, TOKEN_STORAGE_KEY, NETBOX_STATUS_STYLES } from '../../constants/topology';
 
 let cachedNetboxMetadata = null;
 
@@ -56,6 +58,7 @@ function matchDefaultRole(roles, nodeType) {
 
 export default function NodeModal({
   node,
+  nodes = [],
   activeSite,
   netboxConfig,
   isAdmin,
@@ -81,6 +84,13 @@ export default function NodeModal({
   const [nbRackId, setNbRackId] = useState('');
   const [nbStatus, setNbStatus] = useState('active');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('');
+
+  // Live duplicate name validation state (local topology + NetBox)
+  const [nbNameCheck, setNbNameCheck] = useState({
+    checking: false,
+    duplicateMessage: '',
+    verifiedAvailable: false
+  });
 
   const fetchMetadata = async (forceRefresh = false) => {
     if (!forceRefresh && cachedNetboxMetadata) {
@@ -126,7 +136,6 @@ export default function NodeModal({
     setSubmitting(false);
 
     if (canRegisterNetbox) {
-      // Enable by default when active site is linked to NetBox
       setRegisterInNetbox(Boolean(activeSite?.netboxSiteId));
       fetchMetadata(false);
     } else {
@@ -162,6 +171,95 @@ export default function NodeModal({
     }
   }, [isNew, nbMetadata, activeSite, node?.type]);
 
+  // Instant local topology duplicate name check
+  const localDuplicateError = useMemo(() => {
+    if (!node || !isAdmin) return '';
+    const trimmed = (node.name || '').trim().toLowerCase();
+    if (!trimmed) return '';
+
+    const targetSiteId = node.siteId || activeSite?.id;
+    const dupInSameSite = nodes.find(
+      (n) =>
+        n.id !== node.id &&
+        n.siteId === targetSiteId &&
+        (n.name || '').trim().toLowerCase() === trimmed
+    );
+    if (dupInSameSite) {
+      return `Duplicate name: "${dupInSameSite.name}" already exists in this site topology.`;
+    }
+    return '';
+  }, [node?.id, node?.name, node?.siteId, nodes, activeSite?.id, isAdmin]);
+
+  // Debounced live NetBox duplicate hostname check before submission
+  useEffect(() => {
+    if (!node || !isAdmin || !isNew || node.type === 'remote_peer' || !isNetboxConfigured) {
+      setNbNameCheck({ checking: false, duplicateMessage: '', verifiedAvailable: false });
+      return;
+    }
+
+    const trimmed = (node.name || '').trim();
+    if (!trimmed || localDuplicateError) {
+      setNbNameCheck({ checking: false, duplicateMessage: '', verifiedAvailable: false });
+      return;
+    }
+
+    let cancelled = false;
+    setNbNameCheck((prev) => ({
+      checking: true,
+      duplicateMessage: prev.duplicateMessage,
+      verifiedAvailable: false
+    }));
+
+    const timer = setTimeout(async () => {
+      try {
+        const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+        const siteParam = nbSiteId || activeSite?.netboxSiteId || '';
+        const params = new URLSearchParams({ name: trimmed });
+        if (siteParam) params.set('site_id', String(siteParam));
+
+        const res = await fetch(`${API_BASE}/netbox/check-device-name?${params.toString()}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+        const data = await res.json();
+        if (cancelled) return;
+
+        if (res.ok && data.exists && Array.isArray(data.matches) && data.matches.length > 0) {
+          const first = data.matches[0];
+          setNbNameCheck({
+            checking: false,
+            duplicateMessage: `Duplicate name: "${first.name}" already exists in NetBox (Site: ${first.siteName}, ID #${first.id}).`,
+            verifiedAvailable: false
+          });
+        } else {
+          setNbNameCheck({
+            checking: false,
+            duplicateMessage: '',
+            verifiedAvailable: Boolean(res.ok)
+          });
+        }
+      } catch (_) {
+        if (!cancelled) {
+          setNbNameCheck({ checking: false, duplicateMessage: '', verifiedAvailable: false });
+        }
+      }
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    node?.isNew,
+    node?.name,
+    node?.type,
+    nbSiteId,
+    activeSite?.netboxSiteId,
+    isAdmin,
+    isNew,
+    isNetboxConfigured,
+    localDuplicateError
+  ]);
+
   const filteredDeviceTypes = useMemo(() => {
     const all = nbMetadata?.deviceTypes || [];
     const q = deviceTypeFilter.trim().toLowerCase();
@@ -174,7 +272,6 @@ export default function NodeModal({
     );
   }, [nbMetadata, deviceTypeFilter]);
 
-  // Keep selected device type valid when search filter narrows the list
   useEffect(() => {
     if (filteredDeviceTypes.length === 0) return;
     const stillVisible = filteredDeviceTypes.some((dt) => String(dt.id) === String(nbDeviceTypeId));
@@ -191,9 +288,14 @@ export default function NodeModal({
 
   if (!node) return null;
 
+  const duplicateErrorMessage = localDuplicateError || nbNameCheck.duplicateMessage;
+  const isDuplicateBlocked = Boolean(duplicateErrorMessage);
+  const isCheckingName = Boolean(isNew && nbNameCheck.checking);
+  const isNameEmpty = !(node.name || '').trim();
+
   const handleFormSubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || isDuplicateBlocked || isCheckingName || isNameEmpty) return;
 
     let netboxPayload = null;
     if (isNew && registerInNetbox) {
@@ -280,9 +382,29 @@ export default function NodeModal({
         {isAdmin ? (
           <form onSubmit={handleFormSubmit} className="flex flex-col gap-3.5">
             <div>
-              <label className="block text-xs font-medium text-neutral-400 mb-1">
-                Device Name (Hostname)
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-neutral-400">
+                  Device Name (Hostname)
+                </label>
+                {isNew && !isNameEmpty && (
+                  <span className="text-[11px] flex items-center gap-1">
+                    {isCheckingName ? (
+                      <span className="text-neutral-400 inline-flex items-center gap-1">
+                        <Loader2 className="w-3 h-3 animate-spin" /> Checking...
+                      </span>
+                    ) : isDuplicateBlocked ? (
+                      <span className="text-red-400 font-medium inline-flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" /> Duplicate
+                      </span>
+                    ) : nbNameCheck.verifiedAvailable ? (
+                      <span className="text-emerald-400 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> Unique
+                      </span>
+                    ) : null}
+                  </span>
+                )}
+              </div>
+
               <input
                 type="text"
                 autoFocus
@@ -290,8 +412,19 @@ export default function NodeModal({
                 placeholder="e.g., Core-SW-01"
                 value={node.name || ''}
                 onChange={(e) => onChange({ ...node, name: e.target.value })}
-                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
+                className={`w-full px-3 py-2 bg-neutral-800 border rounded-lg text-white text-sm focus:outline-none ${
+                  isDuplicateBlocked
+                    ? 'border-red-500 focus:border-red-500 bg-red-950/20'
+                    : 'border-neutral-700 focus:border-blue-500'
+                }`}
               />
+
+              {isDuplicateBlocked && (
+                <div className="mt-1.5 px-2.5 py-2 rounded-lg bg-red-500/15 border border-red-500/40 text-red-300 text-xs flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                  <span>{duplicateErrorMessage}</span>
+                </div>
+              )}
             </div>
 
             {node.type !== 'remote_peer' && (
@@ -430,7 +563,7 @@ export default function NodeModal({
                               placeholder="Filter models (e.g., Nexus, FortiGate, Dell)..."
                               value={deviceTypeFilter}
                               onChange={(e) => setDeviceTypeFilter(e.target.value)}
-                              className="w-full pl-7 pr-2.5 py-1 bg-neutral-850 bg-neutral-800/70 border border-neutral-700/80 rounded-md text-neutral-200 text-[11px] focus:outline-none focus:border-cyan-500"
+                              className="w-full pl-7 pr-2.5 py-1 bg-neutral-800/70 border border-neutral-700/80 rounded-md text-neutral-200 text-[11px] focus:outline-none focus:border-cyan-500"
                             />
                           </div>
                           <select
@@ -489,7 +622,7 @@ export default function NodeModal({
                         <p className="text-[10.5px] text-cyan-300/80 flex items-center gap-1.5">
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           <span>
-                            If a device with this name already exists in the NetBox site, it will attach automatically without duplicating.
+                            Device names are validated against NetBox before creation to prevent duplicates.
                           </span>
                         </p>
                       </div>
@@ -563,7 +696,11 @@ export default function NodeModal({
                 </button>
               ) : (
                 <span className="text-[11px] text-neutral-500">
-                  {registerInNetbox ? 'Syncs to NetBox DCIM' : 'Canvas-only device'}
+                  {isDuplicateBlocked
+                    ? 'Change name to continue'
+                    : registerInNetbox
+                    ? 'Syncs to NetBox DCIM'
+                    : 'Canvas-only device'}
                 </span>
               )}
 
@@ -578,8 +715,14 @@ export default function NodeModal({
                 </button>
                 <button
                   type="submit"
-                  disabled={submitting || isNetboxFormIncomplete}
-                  className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg font-medium inline-flex items-center gap-1.5"
+                  disabled={
+                    submitting ||
+                    isDuplicateBlocked ||
+                    isCheckingName ||
+                    isNameEmpty ||
+                    isNetboxFormIncomplete
+                  }
+                  className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-lg font-medium inline-flex items-center gap-1.5"
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>

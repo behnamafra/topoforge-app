@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const { db } = require('../db/database');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { getNetboxConfig, setSetting } = require('../services/settings.service');
-const { netboxRequest, netboxFetchAll, buildTopologyFromNetbox, fetchNetboxDeviceMetadata, clearNetboxMetadataCache } = require('../services/netbox.service');
+const { netboxRequest, netboxFetchAll, buildTopologyFromNetbox, fetchNetboxDeviceMetadata, clearNetboxMetadataCache, checkDeviceNameInNetbox } = require('../services/netbox.service');
 
 const router = express.Router();
 
@@ -121,6 +121,18 @@ router.get('/metadata', async (req, res) => {
     res.json(metadata);
   } catch (err) {
     res.status(400).json({ error: err.message || 'Failed to load NetBox metadata' });
+  }
+});
+
+// GET /api/netbox/check-device-name?name=...&site_id=...
+router.get('/check-device-name', async (req, res) => {
+  try {
+    const name = (req.query.name || '').trim();
+    const siteId = req.query.site_id ? Number(req.query.site_id) : null;
+    const result = await checkDeviceNameInNetbox(name, siteId);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to validate device name in NetBox' });
   }
 });
 

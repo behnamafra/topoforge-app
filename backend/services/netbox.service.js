@@ -539,8 +539,47 @@ async function deleteLinkCableFromNetbox(cableId) {
 }
 
 
-// Create a device in NetBox (or attach to an existing same-named device in that site)
-async function createOrAttachDeviceInNetbox({
+// Check if a device name already exists in NetBox (in target site or globally)
+async function checkDeviceNameInNetbox(name, netboxSiteId = null) {
+  const cfg = getNetboxConfig();
+  if (!cfg.url || !cfg.token) {
+    return { configured: false, exists: false, inSameSite: false, matches: [] };
+  }
+
+  const cleanName = (name || '').trim();
+  if (!cleanName) {
+    return { configured: true, exists: false, inSameSite: false, matches: [] };
+  }
+
+  const searchRes = await netboxRequest(
+    `/dcim/devices/?q=${encodeURIComponent(cleanName)}&limit=50`
+  );
+  const results = Array.isArray(searchRes?.results) ? searchRes.results : [];
+
+  const matches = results
+    .filter((d) => (d.name || '').trim().toLowerCase() === cleanName.toLowerCase())
+    .map((d) => ({
+      id: d.id,
+      name: d.name,
+      siteId: d.site?.id || null,
+      siteName: d.site?.name || 'Unknown Site',
+      status: d.status?.value || 'active'
+    }));
+
+  const inSameSite = netboxSiteId
+    ? matches.some((m) => Number(m.siteId) === Number(netboxSiteId))
+    : matches.length > 0;
+
+  return {
+    configured: true,
+    exists: matches.length > 0,
+    inSameSite,
+    matches
+  };
+}
+
+// Create a device in NetBox and reject duplicate hostnames
+async function createDeviceInNetbox({
   name,
   netboxSiteId,
   roleId,
@@ -561,50 +600,14 @@ async function createOrAttachDeviceInNetbox({
   if (!roleId) throw new Error('NetBox Device Role is required.');
   if (!deviceTypeId) throw new Error('NetBox Device Type is required.');
 
-  const extractDeviceFields = (nbDev) => {
-    const primaryIp =
-      nbDev.primary_ip?.address ||
-      nbDev.primary_ip4?.address ||
-      nbDev.primary_ip6?.address ||
-      '';
-    const rackName = nbDev.rack?.name
-      ? `${nbDev.rack.name}${nbDev.position ? ` (U${nbDev.position})` : ''}`
-      : '';
-    const modelName = nbDev.device_type?.display || nbDev.device_type?.model || '';
-    const statusValue = nbDev.status?.value || status || 'active';
-
-    const descParts = [];
-    if (modelName) descParts.push(`Model: ${modelName}`);
-    if (primaryIp) descParts.push(`IP: ${primaryIp}`);
-    if (rackName) descParts.push(`Rack: ${rackName}`);
-
-    return {
-      netboxDeviceId: nbDev.id,
-      netboxStatus: statusValue,
-      netboxIp: primaryIp,
-      netboxRack: rackName,
-      netboxModel: modelName,
-      url: `${baseUrl}/dcim/devices/${nbDev.id}/`,
-      autoDescription: descParts.join(' | ')
-    };
-  };
-
-  // Smart Attach: check if a device with the same name already exists in this NetBox site
-  const existingSearch = await netboxRequest(
-    `/dcim/devices/?site_id=${Number(netboxSiteId)}&name=${encodeURIComponent(cleanName)}`
-  ).catch(() => null);
-
-  const matchedExisting = Array.isArray(existingSearch?.results)
-    ? existingSearch.results.find(
-        (d) => (d.name || '').trim().toLowerCase() === cleanName.toLowerCase()
-      )
-    : null;
-
-  if (matchedExisting) {
-    return {
-      status: 'attached',
-      device: extractDeviceFields(matchedExisting)
-    };
+  const dupCheck = await checkDeviceNameInNetbox(cleanName, netboxSiteId);
+  if (dupCheck.exists) {
+    const first = dupCheck.matches[0];
+    const err = new Error(
+      `Device "${cleanName}" already exists in NetBox (Site: ${first.siteName}, ID #${first.id}).`
+    );
+    err.statusCode = 409;
+    throw err;
   }
 
   const payload = {
@@ -628,7 +631,6 @@ async function createOrAttachDeviceInNetbox({
       body: payload
     });
   } catch (err) {
-    // Compatibility fallback for NetBox <3.6 where field name was 'device_role'
     if (err.message && err.message.includes('device_role')) {
       const legacyPayload = { ...payload, device_role: payload.role };
       delete legacyPayload.role;
@@ -641,9 +643,33 @@ async function createOrAttachDeviceInNetbox({
     }
   }
 
+  const primaryIp =
+    created.primary_ip?.address ||
+    created.primary_ip4?.address ||
+    created.primary_ip6?.address ||
+    '';
+  const rackName = created.rack?.name
+    ? `${created.rack.name}${created.position ? ` (U${created.position})` : ''}`
+    : '';
+  const modelName = created.device_type?.display || created.device_type?.model || '';
+  const statusValue = created.status?.value || status || 'active';
+
+  const descParts = [];
+  if (modelName) descParts.push(`Model: ${modelName}`);
+  if (primaryIp) descParts.push(`IP: ${primaryIp}`);
+  if (rackName) descParts.push(`Rack: ${rackName}`);
+
   return {
     status: 'created',
-    device: extractDeviceFields(created)
+    device: {
+      netboxDeviceId: created.id,
+      netboxStatus: statusValue,
+      netboxIp: primaryIp,
+      netboxRack: rackName,
+      netboxModel: modelName,
+      url: `${baseUrl}/dcim/devices/${created.id}/`,
+      autoDescription: descParts.join(' | ')
+    }
   };
 }
 
@@ -754,6 +780,8 @@ module.exports = {
   deleteLinkCableFromNetbox,
   fetchNetboxDeviceMetadata,
   clearNetboxMetadataCache,
-  createOrAttachDeviceInNetbox,
+  checkDeviceNameInNetbox,
+  createDeviceInNetbox,
+  createOrAttachDeviceInNetbox: createDeviceInNetbox,
   updateNetboxDeviceStatus
 };

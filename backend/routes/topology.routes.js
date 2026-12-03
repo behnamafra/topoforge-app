@@ -1,7 +1,7 @@
 const express = require('express');
 const { db } = require('../db/database');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createOrAttachDeviceInNetbox, updateNetboxDeviceStatus } = require('../services/netbox.service');
+const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, checkDeviceNameInNetbox, updateNetboxDeviceStatus } = require('../services/netbox.service');
 
 const router = express.Router();
 
@@ -68,6 +68,74 @@ router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
     createInNetbox = null
   } = req.body;
 
+  const cleanName = (name || '').trim();
+  if (!cleanName) {
+    return res.status(400).json({ error: 'Device name is required.' });
+  }
+
+  // Reject duplicate device names in the same site topology
+  const existingLocal = db
+    .prepare('SELECT id, name FROM nodes WHERE siteId = ? AND LOWER(TRIM(name)) = LOWER(?)')
+    .get(siteId, cleanName);
+  if (existingLocal) {
+    return res.status(409).json({
+      error: `A device named "${existingLocal.name}" already exists in this site topology.`
+    });
+  }
+
+  let finalDescription = (description || '').trim();
+  let finalUrl = (url || '').trim();
+  let finalNbDeviceId = netboxDeviceId;
+  let finalNbStatus = netboxStatus;
+  let finalNbIp = netboxIp;
+  let finalNbRack = netboxRack;
+  let finalNbModel = netboxModel;
+  let netboxSync = { status: 'skipped' };
+
+  if (createInNetbox && createInNetbox.enabled && type !== 'remote_peer') {
+    try {
+      const nbResult = await createDeviceInNetbox({
+        name: cleanName,
+        netboxSiteId: createInNetbox.netboxSiteId,
+        roleId: createInNetbox.roleId,
+        deviceTypeId: createInNetbox.deviceTypeId,
+        status: createInNetbox.status || 'active',
+        rackId: createInNetbox.rackId || null,
+        comments: finalDescription
+      });
+
+      const dev = nbResult.device;
+      finalUrl = finalUrl || dev.url;
+      finalDescription = finalDescription || dev.autoDescription;
+      finalNbDeviceId = dev.netboxDeviceId;
+      finalNbStatus = dev.netboxStatus;
+      finalNbIp = dev.netboxIp;
+      finalNbRack = dev.netboxRack;
+      finalNbModel = dev.netboxModel;
+      netboxSync = {
+        status: 'created',
+        deviceId: dev.netboxDeviceId
+      };
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({
+        error: err.message || 'Failed to register device in NetBox.'
+      });
+    }
+  } else if (type !== 'remote_peer') {
+    // Also prevent adding a device whose hostname already exists in NetBox
+    try {
+      const nbCheck = await checkDeviceNameInNetbox(cleanName);
+      if (nbCheck.exists) {
+        const first = nbCheck.matches[0];
+        return res.status(409).json({
+          error: `Device "${cleanName}" already exists in NetBox (Site: ${first.siteName}, ID #${first.id}).`
+        });
+      }
+    } catch (_) {
+      // Ignore if NetBox is unreachable when NetBox registration is unchecked
+    }
+  }
+
   db.prepare(`
     INSERT INTO nodes (
       id, siteId, type, name, description, url, x, y,
@@ -76,55 +144,10 @@ router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
     )
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    id, siteId, type, name, description, url, x, y,
-    netboxDeviceId, netboxStatus, netboxIp, netboxRack, netboxModel,
+    id, siteId, type, cleanName, finalDescription, finalUrl, x, y,
+    finalNbDeviceId, finalNbStatus, finalNbIp, finalNbRack, finalNbModel,
     remoteSiteId, remoteSiteName, remoteSiteSlug, remoteNodeId, remoteDeviceType
   );
-
-  let netboxSync = { status: 'skipped' };
-
-  if (createInNetbox && createInNetbox.enabled && type !== 'remote_peer') {
-    try {
-      const nbResult = await createOrAttachDeviceInNetbox({
-        name,
-        netboxSiteId: createInNetbox.netboxSiteId,
-        roleId: createInNetbox.roleId,
-        deviceTypeId: createInNetbox.deviceTypeId,
-        status: createInNetbox.status || 'active',
-        rackId: createInNetbox.rackId || null,
-        comments: description || ''
-      });
-
-      const dev = nbResult.device;
-      const finalUrl = (url || '').trim() || dev.url;
-      const finalDescription = (description || '').trim() || dev.autoDescription;
-
-      db.prepare(`
-        UPDATE nodes
-        SET description = ?, url = ?, netboxDeviceId = ?, netboxStatus = ?, netboxIp = ?, netboxRack = ?, netboxModel = ?
-        WHERE id = ?
-      `).run(
-        finalDescription,
-        finalUrl,
-        dev.netboxDeviceId,
-        dev.netboxStatus,
-        dev.netboxIp,
-        dev.netboxRack,
-        dev.netboxModel,
-        id
-      );
-
-      netboxSync = {
-        status: nbResult.status,
-        deviceId: dev.netboxDeviceId
-      };
-    } catch (err) {
-      netboxSync = {
-        status: 'error',
-        message: err.message
-      };
-    }
-  }
 
   const savedNode = db.prepare('SELECT * FROM nodes WHERE id = ?').get(id);
   res.json({ success: true, node: savedNode, netboxSync });

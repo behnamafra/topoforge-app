@@ -1184,6 +1184,7 @@ export default function App() {
 
       <NodeModal
         node={editingNode}
+        nodes={nodes}
         activeSite={activeSite}
         netboxConfig={netboxConfig}
         isAdmin={isAdmin}
