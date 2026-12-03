@@ -37,15 +37,9 @@ function loadSavedViewports() {
   }
 }
 
-function saveSiteViewport(siteId, zoomScale, panOffset) {
-  if (!siteId) return;
+function saveAllViewports(viewports) {
   try {
-    const all = loadSavedViewports();
-    all[siteId] = {
-      zoomScale,
-      panOffset: { x: panOffset.x, y: panOffset.y }
-    };
-    localStorage.setItem(VIEWPORTS_STORAGE_KEY, JSON.stringify(all));
+    localStorage.setItem(VIEWPORTS_STORAGE_KEY, JSON.stringify(viewports));
   } catch (_) {}
 }
 
@@ -93,8 +87,47 @@ export default function App() {
   // UI & Canvas States
   const [mode, setMode] = useState('select');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [zoomScale, setZoomScale] = useState(1);
-  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const [siteViewports, setSiteViewports] = useState(() => loadSavedViewports());
+  const activeSiteIdRef = useRef(activeSiteId);
+  activeSiteIdRef.current = activeSiteId;
+
+  const currentViewport = (activeSiteId && siteViewports[activeSiteId]) || {
+    zoomScale: 1,
+    panOffset: { x: 0, y: 0 }
+  };
+  const zoomScale = currentViewport.zoomScale;
+  const panOffset = currentViewport.panOffset;
+
+  const updateSiteViewport = useCallback((targetSiteId, updater) => {
+    if (!targetSiteId) return;
+    setSiteViewports((prev) => {
+      const curr = prev[targetSiteId] || { zoomScale: 1, panOffset: { x: 0, y: 0 } };
+      return {
+        ...prev,
+        [targetSiteId]: updater(curr)
+      };
+    });
+  }, []);
+
+  const setZoomScale = useCallback(
+    (valueOrFn, targetSiteId = activeSiteIdRef.current) => {
+      updateSiteViewport(targetSiteId, (curr) => ({
+        ...curr,
+        zoomScale: typeof valueOrFn === 'function' ? valueOrFn(curr.zoomScale) : valueOrFn
+      }));
+    },
+    [updateSiteViewport]
+  );
+
+  const setPanOffset = useCallback(
+    (valueOrFn, targetSiteId = activeSiteIdRef.current) => {
+      updateSiteViewport(targetSiteId, (curr) => ({
+        ...curr,
+        panOffset: typeof valueOrFn === 'function' ? valueOrFn(curr.panOffset) : valueOrFn
+      }));
+    },
+    [updateSiteViewport]
+  );
   const [isPanning, setIsPanning] = useState(false);
   const [isSpacePressed, setIsSpacePressed] = useState(false);
 
@@ -212,58 +245,28 @@ export default function App() {
     });
   }, [activeNodes, activeZones, localNodePositions, localZoneRects]);
 
-  // --- Restore & Persist Pan/Zoom Viewport Per Site ---
-  const skipNextViewportRestoreRef = useRef(false);
-  const activeViewportSiteRef = useRef(null);
-
+  // --- Persist Per-Site Pan/Zoom Viewports to localStorage ---
   useEffect(() => {
-    if (loading || !activeSiteId) return;
-    if (activeViewportSiteRef.current === activeSiteId) return;
-
-    if (skipNextViewportRestoreRef.current) {
-      skipNextViewportRestoreRef.current = false;
-      activeViewportSiteRef.current = activeSiteId;
-      return;
-    }
-
-    const saved = loadSavedViewports()[activeSiteId];
-    if (saved && typeof saved.zoomScale === 'number' && saved.panOffset) {
-      setZoomScale(saved.zoomScale);
-      setPanOffset({
-        x: Number(saved.panOffset.x) || 0,
-        y: Number(saved.panOffset.y) || 0
-      });
-    } else {
-      setZoomScale(1);
-      setPanOffset({ x: 0, y: 0 });
-    }
-
-    activeViewportSiteRef.current = activeSiteId;
-  }, [loading, activeSiteId]);
-
-  useEffect(() => {
-    if (loading || !activeSiteId) return;
-    if (activeViewportSiteRef.current !== activeSiteId) return;
-
     const timer = setTimeout(() => {
-      saveSiteViewport(activeSiteId, zoomScale, panOffset);
+      saveAllViewports(siteViewports);
     }, 150);
-
     return () => clearTimeout(timer);
-  }, [loading, activeSiteId, zoomScale, panOffset]);
+  }, [siteViewports]);
 
   // --- Focus / Jump Helpers ---
   const focusOnPoint = useCallback(
-    (x, y, targetZoom = Math.max(zoomScale, 1)) => {
+    (x, y, targetZoom = Math.max(zoomScale, 1), targetSiteId = activeSiteIdRef.current) => {
       if (!canvasWrapperRef.current) return;
       const rect = canvasWrapperRef.current.getBoundingClientRect();
-      setZoomScale(targetZoom);
-      setPanOffset({
-        x: rect.width / 2 - x * targetZoom,
-        y: rect.height / 2 - y * targetZoom
-      });
+      updateSiteViewport(targetSiteId, () => ({
+        zoomScale: targetZoom,
+        panOffset: {
+          x: rect.width / 2 - x * targetZoom,
+          y: rect.height / 2 - y * targetZoom
+        }
+      }));
     },
-    [zoomScale]
+    [zoomScale, updateSiteViewport]
   );
 
   const handleJumpToRemoteSite = useCallback(
@@ -299,18 +302,17 @@ export default function App() {
       );
 
       if (targetDevice) {
-        skipNextViewportRestoreRef.current = true;
         const pos = localNodePositions[targetDevice.id] || {
           x: targetDevice.x,
           y: targetDevice.y
         };
-        focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET);
+        focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET, Math.max(zoomScale, 1), targetSite.id);
         setSelectedNodeIds([targetDevice.id]);
         setHighlightedNodeId(targetDevice.id);
         setTimeout(() => setHighlightedNodeId(null), 2600);
         showToast(`Jumped to ${targetSite.name} → ${targetDevice.name}`);
       } else {
-        setPanOffset({ x: 0, y: 0 });
+        setPanOffset({ x: 0, y: 0 }, targetSite.id);
         showToast(`Switched to site "${targetSite.name}"`);
       }
     },
@@ -321,7 +323,6 @@ export default function App() {
     (res) => {
       if (res.siteId && res.siteId !== activeSiteId) {
         if (res.kind !== 'site') {
-          skipNextViewportRestoreRef.current = true;
         }
         setActiveSiteId(res.siteId);
       }
@@ -329,13 +330,13 @@ export default function App() {
 
       if (res.kind === 'node') {
         const pos = localNodePositions[res.item.id] || { x: res.item.x, y: res.item.y };
-        focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET, 1.1);
+        focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET, 1.1, destinationSiteId);
         setSelectedNodeIds([res.item.id]);
         setHighlightedNodeId(res.item.id);
         setTimeout(() => setHighlightedNodeId(null), 2600);
       } else if (res.kind === 'zone') {
         const r = localZoneRects[res.item.id] || res.item;
-        focusOnPoint(r.x + r.width / 2, r.y + r.height / 2, 1);
+        focusOnPoint(r.x + r.width / 2, r.y + r.height / 2, 1, destinationSiteId);
         setSelectedZoneIds([res.item.id]);
       } else if (res.kind === 'link') {
         const src = nodes.find((n) => n.id === res.item.sourceId);
@@ -346,7 +347,8 @@ export default function App() {
           focusOnPoint(
             (sPos.x + tPos.x) / 2 + NODE_CENTER_OFFSET,
             (sPos.y + tPos.y) / 2 + NODE_CENTER_OFFSET,
-            1.1
+            1.1,
+            destinationSiteId
           );
         }
         setSelectedLinkId(res.item.id);
