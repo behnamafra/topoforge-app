@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pencil, Eye, Trash2 } from 'lucide-react';
 import { NODE_CENTER_OFFSET } from '../../constants/topology';
+import { buildParallelLinkMap, computeLinkGeometry } from '../../utils/linkGeometry';
 
 export default function LinksLayer({
   links,
@@ -15,7 +16,43 @@ export default function LinksLayer({
   onEditLink,
   onDeleteLink
 }) {
-  const selectedLink = selectedLinkId ? links.find((l) => l.id === selectedLinkId) : null;
+  const parallelMap = useMemo(() => buildParallelLinkMap(links), [links]);
+
+  const computedLinks = useMemo(() => {
+    return links
+      .map((link) => {
+        const sourceNode = nodes.find((n) => n.id === link.sourceId);
+        const targetNode = nodes.find((n) => n.id === link.targetId);
+        if (!sourceNode || !targetNode) return null;
+
+        const sourcePos = localNodePositions[sourceNode.id] || {
+          x: sourceNode.x,
+          y: sourceNode.y
+        };
+        const targetPos = localNodePositions[targetNode.id] || {
+          x: targetNode.x,
+          y: targetNode.y
+        };
+
+        const geom = computeLinkGeometry({
+          x1: sourcePos.x + NODE_CENTER_OFFSET,
+          y1: sourcePos.y + NODE_CENTER_OFFSET,
+          x2: targetPos.x + NODE_CENTER_OFFSET,
+          y2: targetPos.y + NODE_CENTER_OFFSET,
+          sourceId: link.sourceId,
+          targetId: link.targetId,
+          lineStyle: link.lineStyle || 'straight',
+          parallelInfo: parallelMap[link.id]
+        });
+
+        return { link, sourceNode, targetNode, geom };
+      })
+      .filter(Boolean);
+  }, [links, nodes, localNodePositions, parallelMap]);
+
+  const selectedEntry = selectedLinkId
+    ? computedLinks.find((entry) => entry.link.id === selectedLinkId)
+    : null;
 
   return (
     <>
@@ -24,40 +61,10 @@ export default function LinksLayer({
         className="absolute inset-0 overflow-visible pointer-events-none w-full h-full"
         style={{ zIndex: 5 }}
       >
-        {links.map((link) => {
-          const sourceNode = nodes.find((n) => n.id === link.sourceId);
-          const targetNode = nodes.find((n) => n.id === link.targetId);
-          if (!sourceNode || !targetNode) return null;
-
-          const sourcePos = localNodePositions[sourceNode.id] || { x: sourceNode.x, y: sourceNode.y };
-          const targetPos = localNodePositions[targetNode.id] || { x: targetNode.x, y: targetNode.y };
-
-          const x1 = sourcePos.x + NODE_CENTER_OFFSET;
-          const y1 = sourcePos.y + NODE_CENTER_OFFSET;
-          const x2 = targetPos.x + NODE_CENTER_OFFSET;
-          const y2 = targetPos.y + NODE_CENTER_OFFSET;
-
-          const dx = x2 - x1;
-          const dy = y2 - y1;
-          const len = Math.hypot(dx, dy) || 1;
-          const ux = dx / len;
-          const uy = dy / len;
-          const px = -uy;
-          const py = ux;
-
-          const mx = (x1 + x2) / 2;
-          const my = (y1 + y2) / 2;
-          const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-
+        {computedLinks.map(({ link, sourceNode, targetNode, geom }) => {
           const isSelected = selectedLinkId === link.id;
           const isPortChannel = link.type === 'port-channel';
           const strokeColor = isSelected ? '#3b82f6' : isPortChannel ? '#14b8a6' : '#64748b';
-
-          const portOffsetDist = Math.min(46, len * 0.25);
-          const srcPortX = x1 + ux * portOffsetDist;
-          const srcPortY = y1 + uy * portOffsetDist;
-          const dstPortX = x2 - ux * portOffsetDist;
-          const dstPortY = y2 - uy * portOffsetDist;
 
           const centerParts = [];
           if (link.label) centerParts.push(link.label);
@@ -79,58 +86,62 @@ export default function LinksLayer({
               }}
             >
               <title>
-                {`${sourceNode.name}${link.sourcePort ? ` (${link.sourcePort})` : ''} ↔ ${targetNode.name}${
-                  link.targetPort ? ` (${link.targetPort})` : ''
-                }${centerBadgeText ? ` | ${centerBadgeText}` : ''} (${
-                  isAdmin ? 'Double-click to edit' : 'Double-click to inspect'
-                })`}
+                {`${sourceNode.name}${link.sourcePort ? ` (${link.sourcePort})` : ''} ↔ ${
+                  targetNode.name
+                }${link.targetPort ? ` (${link.targetPort})` : ''}${
+                  centerBadgeText ? ` | ${centerBadgeText}` : ''
+                } (${isAdmin ? 'Double-click to edit' : 'Double-click to inspect'})`}
               </title>
 
-              <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth="18" />
+              {/* Wide transparent hit area */}
+              <path
+                d={geom.pathD}
+                fill="none"
+                stroke="transparent"
+                strokeWidth="18"
+                strokeLinejoin="round"
+              />
 
               {isPortChannel ? (
                 <>
-                  <line
-                    x1={x1 + px * 3.5}
-                    y1={y1 + py * 3.5}
-                    x2={x2 + px * 3.5}
-                    y2={y2 + py * 3.5}
+                  <path
+                    d={geom.pcPath1}
+                    fill="none"
                     stroke={strokeColor}
                     strokeWidth={isSelected ? '2.5' : '2'}
+                    strokeLinejoin="round"
                   />
-                  <line
-                    x1={x1 - px * 3.5}
-                    y1={y1 - py * 3.5}
-                    x2={x2 - px * 3.5}
-                    y2={y2 - py * 3.5}
+                  <path
+                    d={geom.pcPath2}
+                    fill="none"
                     stroke={strokeColor}
                     strokeWidth={isSelected ? '2.5' : '2'}
+                    strokeLinejoin="round"
                   />
                   <ellipse
-                    cx={mx}
-                    cy={my}
+                    cx={geom.midX}
+                    cy={geom.midY}
                     rx="8"
                     ry="13"
-                    transform={`rotate(${angleDeg} ${mx} ${my})`}
+                    transform={`rotate(${geom.midAngleDeg} ${geom.midX} ${geom.midY})`}
                     fill="#1e1e1e"
                     stroke={strokeColor}
                     strokeWidth={isSelected ? '2.5' : '2'}
                   />
                 </>
               ) : (
-                <line
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
+                <path
+                  d={geom.pathD}
+                  fill="none"
                   stroke={strokeColor}
                   strokeWidth={isSelected ? '3' : '2'}
                   strokeDasharray={isSelected ? '5,5' : 'none'}
+                  strokeLinejoin="round"
                 />
               )}
 
-              {link.sourcePort && len > 65 && (
-                <g transform={`translate(${srcPortX}, ${srcPortY})`}>
+              {link.sourcePort && geom.len > 65 && (
+                <g transform={`translate(${geom.srcPortX}, ${geom.srcPortY})`}>
                   <rect
                     x={-(link.sourcePort.length * 3.2 + 5)}
                     y="-8"
@@ -153,8 +164,8 @@ export default function LinksLayer({
                 </g>
               )}
 
-              {link.targetPort && len > 65 && (
-                <g transform={`translate(${dstPortX}, ${dstPortY})`}>
+              {link.targetPort && geom.len > 65 && (
+                <g transform={`translate(${geom.dstPortX}, ${geom.dstPortY})`}>
                   <rect
                     x={-(link.targetPort.length * 3.2 + 5)}
                     y="-8"
@@ -178,7 +189,7 @@ export default function LinksLayer({
               )}
 
               {centerBadgeText && (
-                <g transform={`translate(${mx}, ${isPortChannel ? my - 20 : my})`}>
+                <g transform={`translate(${geom.midX}, ${isPortChannel ? geom.midY - 20 : geom.midY})`}>
                   <rect
                     x={-(centerBadgeText.length * 3.4 + 7)}
                     y="-9"
@@ -266,49 +277,41 @@ export default function LinksLayer({
       </svg>
 
       {/* Floating Action Pill on Selected Link */}
-      {selectedLink &&
-        (() => {
-          const sNode = nodes.find((n) => n.id === selectedLink.sourceId);
-          const tNode = nodes.find((n) => n.id === selectedLink.targetId);
-          if (!sNode || !tNode) return null;
-
-          const sPos = localNodePositions[sNode.id] || { x: sNode.x, y: sNode.y };
-          const tPos = localNodePositions[tNode.id] || { x: tNode.x, y: tNode.y };
-          const mx = (sPos.x + tPos.x) / 2 + NODE_CENTER_OFFSET;
-          const my = (sPos.y + tPos.y) / 2 + NODE_CENTER_OFFSET;
-
-          return (
-            <div
-              onPointerDown={(e) => e.stopPropagation()}
-              style={{ left: `${mx}px`, top: `${my + 22}px`, zIndex: 60 }}
-              className="absolute -translate-x-1/2 flex items-center gap-1 bg-neutral-900/95 border border-neutral-700 rounded-full px-2 py-1 shadow-xl"
+      {selectedEntry && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            left: `${selectedEntry.geom.midX}px`,
+            top: `${selectedEntry.geom.midY + 22}px`,
+            zIndex: 60
+          }}
+          className="absolute -translate-x-1/2 flex items-center gap-1 bg-neutral-900/95 border border-neutral-700 rounded-full px-2 py-1 shadow-xl"
+        >
+          <button
+            onClick={() => onEditLink(selectedEntry.link)}
+            className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-blue-400 hover:bg-blue-500/20 rounded-full transition-colors"
+          >
+            {isAdmin ? (
+              <>
+                <Pencil className="w-3 h-3" /> Edit Link
+              </>
+            ) : (
+              <>
+                <Eye className="w-3 h-3" /> Details
+              </>
+            )}
+          </button>
+          {isAdmin && (
+            <button
+              onClick={() => onDeleteLink(selectedEntry.link.id)}
+              className="p-1 text-red-400 hover:bg-red-500/20 rounded-full transition-colors"
+              title="Delete Link"
             >
-              <button
-                onClick={() => onEditLink(selectedLink)}
-                className="flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-blue-400 hover:bg-blue-500/20 rounded-full transition-colors"
-              >
-                {isAdmin ? (
-                  <>
-                    <Pencil className="w-3 h-3" /> Edit Link
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-3 h-3" /> Details
-                  </>
-                )}
-              </button>
-              {isAdmin && (
-                <button
-                  onClick={() => onDeleteLink(selectedLink.id)}
-                  className="p-1 text-red-400 hover:bg-red-500/20 rounded-full transition-colors"
-                  title="Delete Link"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          );
-        })()}
+              <Trash2 className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }

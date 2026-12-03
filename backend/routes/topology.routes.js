@@ -141,21 +141,22 @@ router.post('/links', requireAuth, requireAdmin, (req, res) => {
     targetPort = '',
     capacity = '',
     label = '',
-    netboxCableId = null
+    netboxCableId = null,
+    lineStyle = 'straight'
   } = req.body;
 
   db.prepare(`
-    INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId);
+    INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle);
   res.json({ success: true });
 });
 
 router.put('/links/:id', requireAuth, requireAdmin, (req, res) => {
-  const { type = 'standard', sourcePort = '', targetPort = '', capacity = '', label = '' } = req.body;
+  const { type = 'standard', sourcePort = '', targetPort = '', capacity = '', label = '', lineStyle = 'straight' } = req.body;
   db.prepare(`
-    UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ? WHERE id = ?
-  `).run(type, sourcePort, targetPort, capacity, label, req.params.id);
+    UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?, lineStyle = ? WHERE id = ?
+  `).run(type, sourcePort, targetPort, capacity, label, lineStyle, req.params.id);
   res.json({ success: true });
 });
 

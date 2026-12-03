@@ -3,6 +3,36 @@ import { X, Trash2, Link as LinkIcon } from 'lucide-react';
 import { CAPACITY_PRESETS } from '../../constants/topology';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 
+const LINE_STYLE_OPTIONS = [
+  {
+    value: 'straight',
+    label: 'Straight',
+    icon: (
+      <svg viewBox="0 0 24 14" className="w-4 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+        <line x1="2" y1="7" x2="22" y2="7" strokeLinecap="round" />
+      </svg>
+    )
+  },
+  {
+    value: 'curved',
+    label: 'Curved',
+    icon: (
+      <svg viewBox="0 0 24 14" className="w-4 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M 2 11 Q 12 1 22 11" strokeLinecap="round" />
+      </svg>
+    )
+  },
+  {
+    value: 'orthogonal',
+    label: '90° Ortho',
+    icon: (
+      <svg viewBox="0 0 24 14" className="w-4 h-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M 2 11 L 12 11 L 12 3 L 22 3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    )
+  }
+];
+
 export default function LinkModal({
   link,
   nodes,
@@ -16,6 +46,7 @@ export default function LinkModal({
 
   const srcNode = nodes.find((n) => n.id === link.sourceId);
   const dstNode = nodes.find((n) => n.id === link.targetId);
+  const currentLineStyle = link.lineStyle || 'straight';
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
@@ -42,7 +73,7 @@ export default function LinkModal({
                 <button
                   type="button"
                   onClick={() => onChange({ ...link, type: 'standard' })}
-                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-medium ${
+                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-medium transition-colors ${
                     (link.type || 'standard') === 'standard'
                       ? 'bg-blue-600/20 border-blue-500 text-blue-300'
                       : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
@@ -55,7 +86,7 @@ export default function LinkModal({
                   onClick={() =>
                     onChange({ ...link, type: 'port-channel', label: link.label || 'Po1' })
                   }
-                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-medium ${
+                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-medium transition-colors ${
                     link.type === 'port-channel'
                       ? 'bg-teal-600/20 border-teal-500 text-teal-300'
                       : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
@@ -63,6 +94,29 @@ export default function LinkModal({
                 >
                   <PortChannelToolIcon /> Port-Channel
                 </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                Line Style
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {LINE_STYLE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChange({ ...link, lineStyle: opt.value })}
+                    className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg border text-xs font-medium transition-colors ${
+                      currentLineStyle === opt.value
+                        ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                        : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.icon}
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -172,6 +226,10 @@ export default function LinkModal({
                 <span className="text-teal-300 font-medium uppercase">
                   {link.type || 'standard'}
                 </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-400">Line Style</span>
+                <span className="text-neutral-200 capitalize">{currentLineStyle}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-neutral-400">{srcNode?.name || 'Source'} Port</span>

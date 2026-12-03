@@ -59,6 +59,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
             targetPort: '',
             capacity: '',
             label: '',
+            lineStyle: 'straight',
             ...l
           }))
         );
@@ -403,16 +404,6 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
   const addLink = useCallback(
     async (sourceId, targetId, linkType = 'standard') => {
       if (!isAdmin || !activeSiteId || sourceId === targetId) return null;
-      const exists = links.some(
-        (l) =>
-          (l.sourceId === sourceId && l.targetId === targetId) ||
-          (l.sourceId === targetId && l.targetId === sourceId)
-      );
-      if (exists) {
-        showToast?.('A link already exists between these two devices');
-        return null;
-      }
-
       const poCount = activeLinks.filter((l) => l.type === 'port-channel').length + 1;
       const link = {
         id: generateId(),
@@ -423,7 +414,8 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         sourcePort: '',
         targetPort: '',
         capacity: '',
-        label: linkType === 'port-channel' ? `Po${poCount}` : ''
+        label: linkType === 'port-channel' ? `Po${poCount}` : '',
+        lineStyle: 'straight'
       };
 
       setLinks((prev) => [...prev, link]);
@@ -441,7 +433,8 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         sourcePort: fields.sourcePort?.trim() || '',
         targetPort: fields.targetPort?.trim() || '',
         capacity: fields.capacity?.trim() || '',
-        label: fields.label?.trim() || ''
+        label: fields.label?.trim() || '',
+        lineStyle: fields.lineStyle || 'straight'
       };
 
       setLinks((prev) => prev.map((l) => (l.id === linkId ? { ...l, ...clean } : l)));
@@ -583,7 +576,8 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
             sourcePort: l.sourcePort || '',
             targetPort: l.targetPort || '',
             capacity: l.capacity || '',
-            label: l.label || ''
+            label: l.label || '',
+            lineStyle: l.lineStyle || 'straight'
           }));
 
         const importedZones = (Array.isArray(data.zones) ? data.zones : []).map((z) => ({

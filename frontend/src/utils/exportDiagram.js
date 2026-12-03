@@ -1,68 +1,91 @@
-import {
-  NODE_SIZE,
-  NODE_CENTER_OFFSET,
-  ZONE_COLORS,
-  NETBOX_STATUS_STYLES
-} from '../constants/topology';
-import { getDeviceIconInnerSvg } from '../components/icons/DeviceIcons';
+import { NODE_SIZE, NODE_CENTER_OFFSET } from '../constants/topology';
+import { buildParallelLinkMap, computeLinkGeometry } from './linkGeometry';
 
-const escapeXml = (str = '') =>
-  String(str)
+const SVG_ZONE_COLORS = {
+  blue: { fill: 'rgba(59,130,246,0.08)', stroke: '#3b82f6', badge: '#1d4ed8', text: '#dbeafe' },
+  emerald: { fill: 'rgba(16,185,129,0.08)', stroke: '#10b981', badge: '#047857', text: '#d1fae5' },
+  amber: { fill: 'rgba(245,158,11,0.08)', stroke: '#f59e0b', badge: '#b45309', text: '#fef3c7' },
+  purple: { fill: 'rgba(168,85,247,0.08)', stroke: '#a855f7', badge: '#7e22ce', text: '#f3e8ff' },
+  rose: { fill: 'rgba(244,63,94,0.08)', stroke: '#f43f5e', badge: '#be123c', text: '#ffe4e6' },
+  cyan: { fill: 'rgba(6,182,212,0.08)', stroke: '#06b6d4', badge: '#0e7490', text: '#cffafe' }
+};
+
+function escapeXml(value) {
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+}
 
-const sanitizeFilename = (name = 'site') =>
-  name
+function sanitizeFilename(name) {
+  return (name || 'topology')
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9\u0600-\u06FF]+/gi, '-')
-    .replace(/^-+|-+$/g, '') || 'site';
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'topology';
+}
 
-const triggerDownload = (blob, filename) => {
+function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-};
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
-export const exportSiteAsJson = ({ site, nodes, links, zones, localNodePositions, localZoneRects }) => {
-  if (!site) return;
-
+export function exportSiteAsJson({
+  site,
+  nodes,
+  links,
+  zones,
+  localNodePositions,
+  localZoneRects
+}) {
   const payload = {
-    app: 'TopoForge',
-    version: 2,
+    version: '1.1',
     exportedAt: new Date().toISOString(),
-    site: { name: site.name },
-    zones: zones.map(({ id, title, color, borderStyle, x, y, width, height }) => {
-      const rect = localZoneRects[id] || { x, y, width, height };
-      return { id, title, color: color || 'blue', borderStyle: borderStyle || 'dashed', ...rect };
+    site: {
+      name: site?.name || 'Exported Site',
+      netboxSiteSlug: site?.netboxSiteSlug || null
+    },
+    zones: zones.map((z) => {
+      const r = localZoneRects[z.id] || z;
+      return {
+        id: z.id,
+        title: z.title,
+        color: z.color || 'blue',
+        borderStyle: z.borderStyle || 'dashed',
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height
+      };
     }),
-    nodes: nodes.map((n) => ({
-      id: n.id,
-      type: n.type,
-      name: n.name,
-      description: n.description || '',
-      url: n.url || '',
-      x: localNodePositions[n.id]?.x ?? n.x,
-      y: localNodePositions[n.id]?.y ?? n.y,
-      remoteSiteId: n.remoteSiteId || '',
-      remoteSiteName: n.remoteSiteName || '',
-      remoteSiteSlug: n.remoteSiteSlug || '',
-      remoteNodeId: n.remoteNodeId || '',
-      remoteDeviceType: n.remoteDeviceType || 'router'
-    })),
+    nodes: nodes.map((n) => {
+      const pos = localNodePositions[n.id] || { x: n.x, y: n.y };
+      return {
+        id: n.id,
+        type: n.type,
+        name: n.name,
+        description: n.description || '',
+        url: n.url || '',
+        x: pos.x,
+        y: pos.y,
+        remoteSiteName: n.remoteSiteName || '',
+        remoteDeviceType: n.remoteDeviceType || ''
+      };
+    }),
     links: links.map((l) => ({
       id: l.id,
       sourceId: l.sourceId,
       targetId: l.targetId,
       type: l.type || 'standard',
+      lineStyle: l.lineStyle || 'straight',
       sourcePort: l.sourcePort || '',
       targetPort: l.targetPort || '',
       capacity: l.capacity || '',
@@ -71,11 +94,10 @@ export const exportSiteAsJson = ({ site, nodes, links, zones, localNodePositions
   };
 
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  triggerDownload(blob, `topoforge-${sanitizeFilename(site.name)}.json`);
-};
+  triggerDownload(blob, `${sanitizeFilename(site?.name)}.json`);
+}
 
-export const buildTopologySvgString = ({ site, nodes, links, zones, localNodePositions, localZoneRects }) => {
-  const padding = 70;
+function buildTopologySvg({ site, nodes, links, zones, localNodePositions, localZoneRects }) {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -84,195 +106,217 @@ export const buildTopologySvgString = ({ site, nodes, links, zones, localNodePos
   nodes.forEach((n) => {
     const pos = localNodePositions[n.id] || { x: n.x, y: n.y };
     minX = Math.min(minX, pos.x - 45);
-    minY = Math.min(minY, pos.y - 20);
+    minY = Math.min(minY, pos.y - 30);
     maxX = Math.max(maxX, pos.x + NODE_SIZE + 45);
     maxY = Math.max(maxY, pos.y + NODE_SIZE + 55);
   });
 
   zones.forEach((z) => {
     const r = localZoneRects[z.id] || z;
-    minX = Math.min(minX, r.x);
-    minY = Math.min(minY, r.y);
-    maxX = Math.max(maxX, r.x + r.width);
-    maxY = Math.max(maxY, r.y + r.height);
+    minX = Math.min(minX, r.x - 20);
+    minY = Math.min(minY, r.y - 20);
+    maxX = Math.max(maxX, r.x + r.width + 20);
+    maxY = Math.max(maxY, r.y + r.height + 20);
   });
 
   if (!Number.isFinite(minX)) {
-    minX = 0; minY = 0; maxX = 800; maxY = 500;
+    minX = 0;
+    minY = 0;
+    maxX = 960;
+    maxY = 600;
   }
 
-  const width = Math.max(400, Math.round(maxX - minX + padding * 2));
-  const height = Math.max(300, Math.round(maxY - minY + padding * 2));
-  const offsetX = -minX + padding;
-  const offsetY = -minY + padding;
+  const pad = 40;
+  const vbX = Math.floor(minX - pad);
+  const vbY = Math.floor(minY - pad);
+  const width = Math.max(400, Math.ceil(maxX - minX + pad * 2));
+  const height = Math.max(300, Math.ceil(maxY - minY + pad * 2));
 
-  const parts = [];
-  parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
-  );
-  parts.push(`<rect width="100%" height="100%" fill="#1e1e1e"/>`);
-  parts.push(
-    `<text x="20" y="28" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="14" font-weight="600">${escapeXml(site?.name || 'TopoForge')}</text>`
-  );
+  const zonesSvg = zones
+    .map((z) => {
+      const r = localZoneRects[z.id] || z;
+      const theme = SVG_ZONE_COLORS[z.color] || SVG_ZONE_COLORS.blue;
+      const dash = z.borderStyle === 'solid' ? '' : 'stroke-dasharray="6,5"';
+      const titleText = escapeXml(z.title || 'Zone');
+      const badgeW = Math.max(60, titleText.length * 7 + 20);
 
-  // 1. Zones
-  zones.forEach((z) => {
-    const r = localZoneRects[z.id] || z;
-    const colorHex = (ZONE_COLORS[z.color] || ZONE_COLORS.blue).hex;
-    const dash = z.borderStyle === 'solid' ? '' : 'stroke-dasharray="8 5"';
-    const zx = r.x + offsetX;
-    const zy = r.y + offsetY;
-    const labelText = escapeXml(z.title || 'Zone');
-    const labelW = Math.max(60, labelText.length * 7.2 + 18);
+      return `
+        <g>
+          <rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" rx="16"
+                fill="${theme.fill}" stroke="${theme.stroke}" stroke-width="2" ${dash} />
+          <rect x="${r.x}" y="${r.y}" width="${badgeW}" height="24" rx="8" fill="${theme.badge}" />
+          <text x="${r.x + 10}" y="${r.y + 16}" fill="${theme.text}"
+                font-family="sans-serif" font-size="11" font-weight="600">${titleText}</text>
+        </g>`;
+    })
+    .join('\n');
 
-    parts.push(
-      `<rect x="${zx}" y="${zy}" width="${r.width}" height="${r.height}" rx="16" fill="${colorHex}" fill-opacity="0.1" stroke="${colorHex}" stroke-width="2" ${dash}/>`
-    );
-    parts.push(`<rect x="${zx}" y="${zy}" width="${labelW}" height="24" rx="8" fill="${colorHex}" fill-opacity="0.85"/>`);
-    parts.push(
-      `<text x="${zx + 10}" y="${zy + 16}" fill="#ffffff" font-family="system-ui, sans-serif" font-size="11" font-weight="600">${labelText}</text>`
-    );
-  });
+  const parallelMap = buildParallelLinkMap(links);
 
-  // 2. Links
-  links.forEach((l) => {
-    const sNode = nodes.find((n) => n.id === l.sourceId);
-    const tNode = nodes.find((n) => n.id === l.targetId);
-    if (!sNode || !tNode) return;
+  const linksSvg = links
+    .map((link) => {
+      const src = nodes.find((n) => n.id === link.sourceId);
+      const dst = nodes.find((n) => n.id === link.targetId);
+      if (!src || !dst) return '';
 
-    const sPos = localNodePositions[sNode.id] || { x: sNode.x, y: sNode.y };
-    const tPos = localNodePositions[tNode.id] || { x: tNode.x, y: tNode.y };
-    const x1 = sPos.x + NODE_CENTER_OFFSET + offsetX;
-    const y1 = sPos.y + NODE_CENTER_OFFSET + offsetY;
-    const x2 = tPos.x + NODE_CENTER_OFFSET + offsetX;
-    const y2 = tPos.y + NODE_CENTER_OFFSET + offsetY;
+      const sPos = localNodePositions[src.id] || { x: src.x, y: src.y };
+      const tPos = localNodePositions[dst.id] || { x: dst.x, y: dst.y };
 
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const len = Math.hypot(dx, dy) || 1;
-    const ux = dx / len;
-    const uy = dy / len;
-    const px = -uy;
-    const py = ux;
-    const mx = (x1 + x2) / 2;
-    const my = (y1 + y2) / 2;
-    const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-    const isPC = l.type === 'port-channel';
-    const stroke = isPC ? '#14b8a6' : '#64748b';
+      const geom = computeLinkGeometry({
+        x1: sPos.x + NODE_CENTER_OFFSET,
+        y1: sPos.y + NODE_CENTER_OFFSET,
+        x2: tPos.x + NODE_CENTER_OFFSET,
+        y2: tPos.y + NODE_CENTER_OFFSET,
+        sourceId: link.sourceId,
+        targetId: link.targetId,
+        lineStyle: link.lineStyle || 'straight',
+        parallelInfo: parallelMap[link.id]
+      });
 
-    if (isPC) {
-      parts.push(`<line x1="${x1 + px * 3.5}" y1="${y1 + py * 3.5}" x2="${x2 + px * 3.5}" y2="${y2 + py * 3.5}" stroke="${stroke}" stroke-width="2"/>`);
-      parts.push(`<line x1="${x1 - px * 3.5}" y1="${y1 - py * 3.5}" x2="${x2 - px * 3.5}" y2="${y2 - py * 3.5}" stroke="${stroke}" stroke-width="2"/>`);
-      parts.push(`<ellipse cx="${mx}" cy="${my}" rx="8" ry="13" transform="rotate(${angleDeg} ${mx} ${my})" fill="#1e1e1e" stroke="${stroke}" stroke-width="2"/>`);
-    } else {
-      parts.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="2"/>`);
-    }
+      const isPortChannel = link.type === 'port-channel';
+      const stroke = isPortChannel ? '#14b8a6' : '#64748b';
 
-    const portDist = Math.min(46, len * 0.25);
-    if (l.sourcePort && len > 65) {
-      const spx = x1 + ux * portDist;
-      const spy = y1 + uy * portDist;
-      const w = l.sourcePort.length * 6.4 + 10;
-      parts.push(`<rect x="${spx - w / 2}" y="${spy - 8}" width="${w}" height="16" rx="4" fill="#18181b" stroke="#3f3f46" stroke-width="1"/>`);
-      parts.push(`<text x="${spx}" y="${spy}" text-anchor="middle" dominant-baseline="central" fill="#fcd34d" font-size="9" font-family="monospace">${escapeXml(l.sourcePort)}</text>`);
-    }
-    if (l.targetPort && len > 65) {
-      const tpx = x2 - ux * portDist;
-      const tpy = y2 - uy * portDist;
-      const w = l.targetPort.length * 6.4 + 10;
-      parts.push(`<rect x="${tpx - w / 2}" y="${tpy - 8}" width="${w}" height="16" rx="4" fill="#18181b" stroke="#3f3f46" stroke-width="1"/>`);
-      parts.push(`<text x="${tpx}" y="${tpy}" text-anchor="middle" dominant-baseline="central" fill="#fcd34d" font-size="9" font-family="monospace">${escapeXml(l.targetPort)}</text>`);
-    }
+      const lineMarkup = isPortChannel
+        ? `
+          <path d="${geom.pcPath1}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+          <path d="${geom.pcPath2}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+          <ellipse cx="${geom.midX}" cy="${geom.midY}" rx="8" ry="13"
+                   transform="rotate(${geom.midAngleDeg} ${geom.midX} ${geom.midY})"
+                   fill="#1e1e1e" stroke="${stroke}" stroke-width="2" />`
+        : `<path d="${geom.pathD}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />`;
 
-    const centerText = [l.label, l.capacity].filter(Boolean).join(' • ');
-    if (centerText) {
-      const cy = isPC ? my - 20 : my;
-      const w = centerText.length * 6.8 + 14;
-      parts.push(`<rect x="${mx - w / 2}" y="${cy - 9}" width="${w}" height="18" rx="9" fill="#09090b" stroke="${isPC ? '#0d9488' : '#3b82f6'}" stroke-width="1"/>`);
-      parts.push(`<text x="${mx}" y="${cy}" text-anchor="middle" dominant-baseline="central" fill="${isPC ? '#5eead4' : '#93c5fd'}" font-size="9.5" font-weight="600" font-family="system-ui, sans-serif">${escapeXml(centerText)}</text>`);
-    }
-  });
+      const srcPortMarkup =
+        link.sourcePort && geom.len > 65
+          ? (() => {
+              const txt = escapeXml(link.sourcePort);
+              const w = link.sourcePort.length * 6.4 + 10;
+              return `
+                <g transform="translate(${geom.srcPortX}, ${geom.srcPortY})">
+                  <rect x="${-w / 2}" y="-8" width="${w}" height="16" rx="4" fill="#18181b" stroke="#3f3f46" />
+                  <text text-anchor="middle" dominant-baseline="central" fill="#fcd34d" font-size="9" font-family="monospace">${txt}</text>
+                </g>`;
+            })()
+          : '';
 
-  // 3. Nodes
-  nodes.forEach((n) => {
-    const pos = localNodePositions[n.id] || { x: n.x, y: n.y };
-    const nx = pos.x + offsetX;
-    const ny = pos.y + offsetY;
-    const isRemote = n.type === 'remote_peer';
-    const iconType = isRemote ? (n.remoteDeviceType || 'router') : n.type;
+      const dstPortMarkup =
+        link.targetPort && geom.len > 65
+          ? (() => {
+              const txt = escapeXml(link.targetPort);
+              const w = link.targetPort.length * 6.4 + 10;
+              return `
+                <g transform="translate(${geom.dstPortX}, ${geom.dstPortY})">
+                  <rect x="${-w / 2}" y="-8" width="${w}" height="16" rx="4" fill="#18181b" stroke="#3f3f46" />
+                  <text text-anchor="middle" dominant-baseline="central" fill="#fcd34d" font-size="9" font-family="monospace">${txt}</text>
+                </g>`;
+            })()
+          : '';
 
-    if (isRemote) {
-      parts.push(`<rect x="${nx - 4}" y="${ny - 4}" width="${NODE_SIZE + 8}" height="${NODE_SIZE + 8}" rx="14" fill="rgba(8,51,68,0.45)" stroke="#22d3ee" stroke-width="2" stroke-dasharray="6 4"/>`);
-    }
+      const centerParts = [];
+      if (link.label) centerParts.push(link.label);
+      if (link.capacity) centerParts.push(link.capacity);
+      const badgeText = centerParts.join(' • ');
+      const badgeMarkup = badgeText
+        ? (() => {
+            const esc = escapeXml(badgeText);
+            const w = badgeText.length * 6.8 + 14;
+            const by = isPortChannel ? geom.midY - 20 : geom.midY;
+            return `
+              <g transform="translate(${geom.midX}, ${by})">
+                <rect x="${-w / 2}" y="-9" width="${w}" height="18" rx="9" fill="#09090b"
+                      stroke="${isPortChannel ? '#0d9488' : '#3b82f6'}" />
+                <text text-anchor="middle" dominant-baseline="central"
+                      fill="${isPortChannel ? '#5eead4' : '#93c5fd'}"
+                      font-family="sans-serif" font-size="9.5" font-weight="600">${esc}</text>
+              </g>`;
+          })()
+        : '';
 
-    parts.push(`<g transform="translate(${nx}, ${ny}) scale(${NODE_SIZE / 100})">${getDeviceIconInnerSvg(iconType)}</g>`);
+      return `<g>${lineMarkup}${srcPortMarkup}${dstPortMarkup}${badgeMarkup}</g>`;
+    })
+    .join('\n');
 
-    if (n.netboxStatus) {
-      const st = NETBOX_STATUS_STYLES[n.netboxStatus.toLowerCase()];
-      if (st) {
-        parts.push(`<circle cx="${nx + NODE_SIZE - 4}" cy="${ny + NODE_SIZE - 4}" r="6" fill="${st.hex}" stroke="#1e1e1e" stroke-width="2"/>`);
-      }
-    }
+  const nodesSvg = nodes
+    .map((n) => {
+      const pos = localNodePositions[n.id] || { x: n.x, y: n.y };
+      const isRemote = n.type === 'remote_peer';
+      const label = escapeXml(n.name || 'Device');
+      const typeTag = escapeXml((isRemote ? n.remoteDeviceType || 'PEER' : n.type || 'NODE').toUpperCase());
+      const labelW = Math.max(48, (n.name || 'Device').length * 6.8 + 14);
 
-    const labelText = escapeXml(n.name || 'Device');
-    const lw = Math.max(44, labelText.length * 6.8 + 14);
-    const lx = nx + NODE_CENTER_OFFSET;
-    const ly = ny + NODE_SIZE + 14;
-    parts.push(`<rect x="${lx - lw / 2}" y="${ly - 9}" width="${lw}" height="18" rx="4" fill="${isRemote ? '#083344' : '#262626'}" stroke="${isRemote ? '#06b6d4' : '#404040'}" stroke-width="1"/>`);
-    parts.push(`<text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="central" fill="${isRemote ? '#a5f3fc' : '#e5e5e5'}" font-size="10.5" font-weight="500" font-family="system-ui, sans-serif">${labelText}</text>`);
+      return `
+        <g transform="translate(${pos.x}, ${pos.y})">
+          <rect x="2" y="2" width="${NODE_SIZE - 4}" height="${NODE_SIZE - 4}" rx="14"
+                fill="${isRemote ? '#083344' : '#27272a'}"
+                stroke="${isRemote ? '#22d3ee' : '#3b82f6'}"
+                stroke-width="2" ${isRemote ? 'stroke-dasharray="4,3"' : ''} />
+          <text x="${NODE_CENTER_OFFSET}" y="${NODE_CENTER_OFFSET + 3}" text-anchor="middle"
+                fill="${isRemote ? '#67e8f9' : '#93c5fd'}" font-family="sans-serif"
+                font-size="9" font-weight="700">${typeTag.slice(0, 8)}</text>
+          <rect x="${NODE_CENTER_OFFSET - labelW / 2}" y="${NODE_SIZE + 6}" width="${labelW}" height="18" rx="4"
+                fill="${isRemote ? '#083344' : '#27272a'}" />
+          <text x="${NODE_CENTER_OFFSET}" y="${NODE_SIZE + 18}" text-anchor="middle"
+                fill="#e5e7eb" font-family="sans-serif" font-size="11" font-weight="500">${label}</text>
+        </g>`;
+    })
+    .join('\n');
 
-    if (isRemote && n.remoteSiteName) {
-      const rText = escapeXml(`↗ ${n.remoteSiteName}`);
-      const rw = Math.max(54, rText.length * 6 + 14);
-      const ry = ly + 20;
-      parts.push(`<rect x="${lx - rw / 2}" y="${ry - 8}" width="${rw}" height="16" rx="8" fill="#164e63" stroke="#22d3ee" stroke-width="1"/>`);
-      parts.push(`<text x="${lx}" y="${ry}" text-anchor="middle" dominant-baseline="central" fill="#67e8f9" font-size="9.5" font-weight="600" font-family="system-ui, sans-serif">${rText}</text>`);
-    }
-  });
+  const siteHeader = escapeXml(site?.name || 'TopoForge Diagram');
 
-  parts.push(`</svg>`);
-  return { svgString: parts.join(''), width, height };
-};
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${vbX} ${vbY} ${width} ${height}">
+  <rect x="${vbX}" y="${vbY}" width="${width}" height="${height}" fill="#1e1e1e" />
+  <text x="${vbX + 20}" y="${vbY + 26}" fill="#9ca3af" font-family="sans-serif" font-size="13" font-weight="600">${siteHeader}</text>
+  ${zonesSvg}
+  ${linksSvg}
+  ${nodesSvg}
+</svg>`;
 
-export const exportSiteAsSvg = (params) => {
-  if (!params.site) return;
-  const { svgString } = buildTopologySvgString(params);
-  const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
-  triggerDownload(blob, `topoforge-${sanitizeFilename(params.site.name)}.svg`);
-};
+  return { svg, width, height };
+}
 
-export const exportSiteAsPng = (params) =>
-  new Promise((resolve, reject) => {
-    if (!params.site) return resolve();
-    const { svgString, width, height } = buildTopologySvgString(params);
-    const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+export function exportSiteAsSvg(params) {
+  const { svg } = buildTopologySvg(params);
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  triggerDownload(blob, `${sanitizeFilename(params.site?.name)}.svg`);
+}
+
+export function exportSiteAsPng(params) {
+  return new Promise((resolve, reject) => {
+    const { svg, width, height } = buildTopologySvg(params);
+    const scale = 2;
+    const svgBlob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(svgBlob);
     const img = new Image();
 
     img.onload = () => {
-      const scale = 2; // 2x Retina quality
-      const canvas = document.createElement('canvas');
-      canvas.width = width * scale;
-      canvas.height = height * scale;
-      const ctx = canvas.getContext('2d');
-      ctx.scale(scale, scale);
-      ctx.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = width * scale;
+        canvas.height = height * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, width, height);
+        URL.revokeObjectURL(url);
 
-      canvas.toBlob((pngBlob) => {
-        if (pngBlob) {
-          triggerDownload(pngBlob, `topoforge-${sanitizeFilename(params.site.name)}.png`);
+        canvas.toBlob((pngBlob) => {
+          if (!pngBlob) {
+            reject(new Error('PNG conversion failed'));
+            return;
+          }
+          triggerDownload(pngBlob, `${sanitizeFilename(params.site?.name)}.png`);
           resolve();
-        } else {
-          reject(new Error('Failed to generate PNG'));
-        }
-      }, 'image/png');
+        }, 'image/png');
+      } catch (err) {
+        URL.revokeObjectURL(url);
+        reject(err);
+      }
     };
 
-    img.onerror = () => {
+    img.onerror = (err) => {
       URL.revokeObjectURL(url);
-      reject(new Error('Failed to render SVG to PNG'));
+      reject(err);
     };
 
     img.src = url;
   });
+}
