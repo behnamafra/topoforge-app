@@ -1,9 +1,44 @@
-import React from 'react';
-import { X, Trash2, ExternalLink, ArrowUpRight } from 'lucide-react';
-import { NETBOX_STATUS_STYLES } from '../../constants/topology';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  X,
+  Trash2,
+  ExternalLink,
+  ArrowUpRight,
+  Server,
+  RefreshCw,
+  Loader2,
+  Search,
+  ShieldCheck
+} from 'lucide-react';
+import { API_BASE, TOKEN_STORAGE_KEY, NETBOX_STATUS_STYLES } from '../../constants/topology';
+
+let cachedNetboxMetadata = null;
+
+function matchDefaultRole(roles, nodeType) {
+  if (!Array.isArray(roles) || roles.length === 0) return '';
+  const patternsByType = {
+    firewall: [/firewall|\bfw\b|security|forti|palo|asa|srx/i],
+    router: [/router|\brtr\b|wan|edge|border|bgp/i],
+    switch_l3: [/core|spine|l3|layer.?3|dist/i],
+    switch_l2: [/switch|\bsw\b|access|leaf|tor/i],
+    fex: [/\bfex\b|fabric.?extender|nexus.?2/i],
+    server: [/server|\bsrv\b|host|compute|hypervisor|storage/i],
+    cloud: [/cloud|\bisp\b|wan|internet/i],
+    pc: [/\bpc\b|workstation|client|endpoint|user/i]
+  };
+
+  const patterns = patternsByType[nodeType] || [];
+  for (const regex of patterns) {
+    const found = roles.find((r) => regex.test(`${r.name} ${r.slug}`));
+    if (found) return String(found.id);
+  }
+  return String(roles[0].id);
+}
 
 export default function NodeModal({
   node,
+  activeSite,
+  netboxConfig,
   isAdmin,
   onChange,
   onSave,
@@ -11,14 +46,165 @@ export default function NodeModal({
   onJumpToRemoteSite,
   onClose
 }) {
+  const isNew = Boolean(node?.isNew);
+  const isNetboxConfigured = Boolean(netboxConfig?.url && netboxConfig?.hasToken);
+  const canRegisterNetbox = isAdmin && isNew && node?.type !== 'remote_peer' && isNetboxConfigured;
+
+  const [registerInNetbox, setRegisterInNetbox] = useState(false);
+  const [nbMetadata, setNbMetadata] = useState(cachedNetboxMetadata);
+  const [nbLoading, setNbLoading] = useState(false);
+  const [nbError, setNbError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const [nbSiteId, setNbSiteId] = useState('');
+  const [nbRoleId, setNbRoleId] = useState('');
+  const [nbDeviceTypeId, setNbDeviceTypeId] = useState('');
+  const [nbRackId, setNbRackId] = useState('');
+  const [nbStatus, setNbStatus] = useState('active');
+  const [deviceTypeFilter, setDeviceTypeFilter] = useState('');
+
+  const fetchMetadata = async (forceRefresh = false) => {
+    if (!forceRefresh && cachedNetboxMetadata) {
+      setNbMetadata(cachedNetboxMetadata);
+      setNbError('');
+      return cachedNetboxMetadata;
+    }
+
+    setNbLoading(true);
+    setNbError('');
+    try {
+      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+      const query = forceRefresh ? '?refresh=1' : '';
+      const res = await fetch(`${API_BASE}/netbox/metadata${query}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load NetBox metadata');
+      }
+      cachedNetboxMetadata = data;
+      setNbMetadata(data);
+      return data;
+    } catch (err) {
+      setNbError(err.message || 'Unable to connect to NetBox');
+      return null;
+    } finally {
+      setNbLoading(false);
+    }
+  };
+
+  // Initialize NetBox registration defaults when opening Add Device modal
+  useEffect(() => {
+    if (!node || !isNew) {
+      setRegisterInNetbox(false);
+      setSubmitting(false);
+      return;
+    }
+
+    setDeviceTypeFilter('');
+    setNbRackId('');
+    setNbStatus('active');
+    setSubmitting(false);
+
+    if (canRegisterNetbox) {
+      // Enable by default when active site is linked to NetBox
+      setRegisterInNetbox(Boolean(activeSite?.netboxSiteId));
+      fetchMetadata(false);
+    } else {
+      setRegisterInNetbox(false);
+    }
+  }, [node?.isNew, node?.type, canRegisterNetbox, activeSite?.id]);
+
+  // Apply smart defaults once NetBox metadata is loaded
+  useEffect(() => {
+    if (!isNew || !nbMetadata) return;
+
+    const sitesList = nbMetadata.sites || [];
+    const rolesList = nbMetadata.roles || [];
+    const typesList = nbMetadata.deviceTypes || [];
+
+    if (!nbSiteId && sitesList.length > 0) {
+      const matchedSite =
+        sitesList.find(
+          (s) =>
+            (activeSite?.netboxSiteId && Number(s.id) === Number(activeSite.netboxSiteId)) ||
+            (activeSite?.netboxSiteSlug && s.slug === activeSite.netboxSiteSlug) ||
+            (activeSite?.name && s.name.toLowerCase() === activeSite.name.toLowerCase())
+        ) || sitesList[0];
+      setNbSiteId(String(matchedSite.id));
+    }
+
+    if (!nbRoleId && rolesList.length > 0) {
+      setNbRoleId(matchDefaultRole(rolesList, node?.type));
+    }
+
+    if (!nbDeviceTypeId && typesList.length > 0) {
+      setNbDeviceTypeId(String(typesList[0].id));
+    }
+  }, [isNew, nbMetadata, activeSite, node?.type]);
+
+  const filteredDeviceTypes = useMemo(() => {
+    const all = nbMetadata?.deviceTypes || [];
+    const q = deviceTypeFilter.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      (dt) =>
+        dt.display.toLowerCase().includes(q) ||
+        dt.model.toLowerCase().includes(q) ||
+        dt.manufacturer.toLowerCase().includes(q)
+    );
+  }, [nbMetadata, deviceTypeFilter]);
+
+  // Keep selected device type valid when search filter narrows the list
+  useEffect(() => {
+    if (filteredDeviceTypes.length === 0) return;
+    const stillVisible = filteredDeviceTypes.some((dt) => String(dt.id) === String(nbDeviceTypeId));
+    if (!stillVisible) {
+      setNbDeviceTypeId(String(filteredDeviceTypes[0].id));
+    }
+  }, [filteredDeviceTypes]);
+
+  const siteRacks = useMemo(() => {
+    const all = nbMetadata?.racks || [];
+    if (!nbSiteId) return all;
+    return all.filter((rk) => !rk.siteId || String(rk.siteId) === String(nbSiteId));
+  }, [nbMetadata, nbSiteId]);
+
   if (!node) return null;
+
+  const handleFormSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting) return;
+
+    let netboxPayload = null;
+    if (isNew && registerInNetbox) {
+      netboxPayload = {
+        enabled: true,
+        netboxSiteId: nbSiteId ? Number(nbSiteId) : null,
+        roleId: nbRoleId ? Number(nbRoleId) : null,
+        deviceTypeId: nbDeviceTypeId ? Number(nbDeviceTypeId) : null,
+        rackId: nbRackId ? Number(nbRackId) : null,
+        status: nbStatus || 'active'
+      };
+    }
+
+    setSubmitting(true);
+    try {
+      await onSave(e, netboxPayload);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isNetboxFormIncomplete =
+    isNew && registerInNetbox && (!nbSiteId || !nbRoleId || !nbDeviceTypeId || nbLoading);
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
-      <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-2xl shadow-2xl w-full max-w-md">
+      <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-2xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold text-white">
-            {isAdmin ? 'Edit Device' : 'Device Details (Read-Only)'}
+            {!isAdmin ? 'Device Details (Read-Only)' : isNew ? 'Add Device' : 'Edit Device'}
           </h3>
           {node.netboxDeviceId ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
@@ -73,18 +259,194 @@ export default function NodeModal({
         )}
 
         {isAdmin ? (
-          <form onSubmit={onSave} className="flex flex-col gap-4">
+          <form onSubmit={handleFormSubmit} className="flex flex-col gap-3.5">
             <div>
-              <label className="block text-xs font-medium text-neutral-400 mb-1">Name</label>
+              <label className="block text-xs font-medium text-neutral-400 mb-1">
+                Device Name (Hostname)
+              </label>
               <input
                 type="text"
                 autoFocus
-                placeholder="Device Name"
+                required
+                placeholder="e.g., Core-SW-01"
                 value={node.name || ''}
                 onChange={(e) => onChange({ ...node, name: e.target.value })}
-                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-blue-500"
+                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
               />
             </div>
+
+            {canRegisterNetbox && (
+              <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/15 p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={registerInNetbox}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setRegisterInNetbox(checked);
+                        if (checked && !nbMetadata) {
+                          fetchMetadata(false);
+                        }
+                      }}
+                      className="w-4 h-4 rounded border-neutral-600 bg-neutral-800 text-cyan-500 focus:ring-cyan-500"
+                    />
+                    <span className="text-xs font-semibold text-cyan-200 flex items-center gap-1.5">
+                      <Server className="w-3.5 h-3.5 text-cyan-400" />
+                      Register in NetBox
+                    </span>
+                  </label>
+
+                  {registerInNetbox && (
+                    <button
+                      type="button"
+                      onClick={() => fetchMetadata(true)}
+                      disabled={nbLoading}
+                      title="Refresh Sites, Roles & Device Types from NetBox"
+                      className="text-neutral-400 hover:text-cyan-300 p-1 transition-colors"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${nbLoading ? 'animate-spin text-cyan-400' : ''}`} />
+                    </button>
+                  )}
+                </div>
+
+                {registerInNetbox && (
+                  <>
+                    {nbLoading && !nbMetadata ? (
+                      <div className="flex items-center gap-2 text-xs text-cyan-300 py-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Loading Sites, Roles & Device Types from NetBox...</span>
+                      </div>
+                    ) : nbError ? (
+                      <div className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg p-2">
+                        {nbError}
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 pt-1">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                              NetBox Site *
+                            </label>
+                            <select
+                              value={nbSiteId}
+                              onChange={(e) => {
+                                setNbSiteId(e.target.value);
+                                setNbRackId('');
+                              }}
+                              className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
+                            >
+                              {(nbMetadata?.sites || []).map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                              Device Role *
+                            </label>
+                            <select
+                              value={nbRoleId}
+                              onChange={(e) => setNbRoleId(e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
+                            >
+                              {(nbMetadata?.roles || []).map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-[11px] font-medium text-neutral-400">
+                              Device Type / Model *
+                            </label>
+                            <span className="text-[10px] text-neutral-500">
+                              {filteredDeviceTypes.length} models
+                            </span>
+                          </div>
+                          <div className="relative mb-1.5">
+                            <Search className="w-3 h-3 text-neutral-500 absolute left-2.5 top-2" />
+                            <input
+                              type="text"
+                              placeholder="Filter models (e.g., Nexus, FortiGate, Dell)..."
+                              value={deviceTypeFilter}
+                              onChange={(e) => setDeviceTypeFilter(e.target.value)}
+                              className="w-full pl-7 pr-2.5 py-1 bg-neutral-850 bg-neutral-800/70 border border-neutral-700/80 rounded-md text-neutral-200 text-[11px] focus:outline-none focus:border-cyan-500"
+                            />
+                          </div>
+                          <select
+                            value={nbDeviceTypeId}
+                            onChange={(e) => setNbDeviceTypeId(e.target.value)}
+                            className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
+                          >
+                            {filteredDeviceTypes.length === 0 ? (
+                              <option value="">No matching device types</option>
+                            ) : (
+                              filteredDeviceTypes.map((dt) => (
+                                <option key={dt.id} value={dt.id}>
+                                  {dt.display}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                              Rack (Optional)
+                            </label>
+                            <select
+                              value={nbRackId}
+                              onChange={(e) => setNbRackId(e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
+                            >
+                              <option value="">— None —</option>
+                              {siteRacks.map((rk) => (
+                                <option key={rk.id} value={rk.id}>
+                                  {rk.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                              Initial Status
+                            </label>
+                            <select
+                              value={nbStatus}
+                              onChange={(e) => setNbStatus(e.target.value)}
+                              className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
+                            >
+                              <option value="active">Active</option>
+                              <option value="planned">Planned</option>
+                              <option value="staged">Staged</option>
+                              <option value="offline">Offline</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <p className="text-[10.5px] text-cyan-300/80 flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>
+                            If a device with this name already exists in the NetBox site, it will attach automatically without duplicating.
+                          </span>
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-medium text-neutral-400 mb-1">
                 Description (Hover Tooltip)
@@ -93,62 +455,88 @@ export default function NodeModal({
                 placeholder="Add device details, specs, or IP addresses..."
                 value={node.description || ''}
                 onChange={(e) => onChange({ ...node, description: e.target.value })}
-                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-blue-500 min-h-[72px] resize-none"
+                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500 min-h-[64px] resize-none"
               />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-neutral-400 mb-1">
-                External / NetBox URL
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="https://..."
-                  value={node.url || ''}
-                  onChange={(e) => onChange({ ...node, url: e.target.value })}
-                  className="flex-1 px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-blue-500"
-                />
-                {node.url && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.open(
-                        node.url.startsWith('http') ? node.url : `https://${node.url}`,
-                        '_blank'
-                      )
-                    }
-                    className="px-3 py-2 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded-lg text-blue-400"
-                    title="Open URL in new tab"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                  </button>
-                )}
+
+            {(!isNew || !registerInNetbox) && (
+              <div>
+                <label className="block text-xs font-medium text-neutral-400 mb-1">
+                  External / NetBox URL
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="https://..."
+                    value={node.url || ''}
+                    onChange={(e) => onChange({ ...node, url: e.target.value })}
+                    className="flex-1 px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
+                  />
+                  {node.url && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        window.open(
+                          node.url.startsWith('http') ? node.url : `https://${node.url}`,
+                          '_blank'
+                        )
+                      }
+                      className="px-3 py-2 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded-lg text-blue-400"
+                      title="Open URL in new tab"
+                    >
+                      <ExternalLink className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
+
             <div className="flex justify-between items-center mt-2 pt-4 border-t border-neutral-800">
-              <button
-                type="button"
-                onClick={() => {
-                  onDelete(node.id);
-                  onClose();
-                }}
-                className="px-3 py-2 text-sm bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-lg transition-colors flex items-center gap-2"
-              >
-                <Trash2 className="w-4 h-4" /> Delete
-              </button>
+              {!isNew ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDelete(node.id);
+                    onClose();
+                  }}
+                  title={
+                    node.netboxDeviceId
+                      ? 'Removes from map only — device remains safely preserved in NetBox'
+                      : 'Delete device from map'
+                  }
+                  className="px-3 py-2 text-sm bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-lg transition-colors flex items-center gap-2"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>{node.netboxDeviceId ? 'Remove from Map' : 'Delete'}</span>
+                </button>
+              ) : (
+                <span className="text-[11px] text-neutral-500">
+                  {registerInNetbox ? 'Syncs to NetBox DCIM' : 'Canvas-only device'}
+                </span>
+              )}
+
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={onClose}
+                  disabled={submitting}
                   className="px-4 py-2 text-sm text-neutral-400 hover:text-white"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium"
+                  disabled={submitting || isNetboxFormIncomplete}
+                  className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg font-medium inline-flex items-center gap-1.5"
                 >
-                  Save Changes
+                  {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {!isNew
+                      ? 'Save Changes'
+                      : registerInNetbox
+                      ? 'Create & Register'
+                      : 'Add to Map'}
+                  </span>
                 </button>
               </div>
             </div>

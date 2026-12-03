@@ -199,7 +199,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
 
   // --- Node CRUD ---
   const addNode = useCallback(
-    async (type, rawX, rawY) => {
+    async (type, rawX, rawY, customFields = null) => {
       if (!isAdmin || !activeSiteId) return null;
       const typeCount = nodes.filter((n) => n.type === type && n.siteId === activeSiteId).length + 1;
       const labelPrefix = type === 'fex' ? 'FEX' : type.charAt(0).toUpperCase() + type.slice(1);
@@ -207,9 +207,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         id: generateId(),
         siteId: activeSiteId,
         type,
-        name: `${labelPrefix}-${typeCount}`,
-        description: '',
-        url: '',
+        name: customFields?.name?.trim() || `${labelPrefix}-${typeCount}`,
+        description: customFields?.description?.trim() || '',
+        url: customFields?.url?.trim() || '',
         x: rawX,
         y: rawY
       };
@@ -217,10 +217,30 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       setNodes((prev) => [...prev, node]);
       setLocalNodePositions((prev) => ({ ...prev, [node.id]: { x: rawX, y: rawY } }));
 
-      await apiFetch('/nodes', { method: 'POST', body: JSON.stringify(node) }).catch(() => {});
-      return node;
+      const payload = customFields?.createInNetbox
+        ? { ...node, createInNetbox: customFields.createInNetbox }
+        : node;
+
+      const res = await apiFetch('/nodes', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      }).catch((err) => ({ error: err.message }));
+
+      if (res?.node) {
+        setNodes((prev) => prev.map((n) => (n.id === node.id ? { ...n, ...res.node } : n)));
+      }
+
+      if (res?.netboxSync?.status === 'created') {
+        showToast?.(`Device "${node.name}" created & registered in NetBox (ID #${res.netboxSync.deviceId})`);
+      } else if (res?.netboxSync?.status === 'attached') {
+        showToast?.(`Device "${node.name}" attached to existing NetBox device (ID #${res.netboxSync.deviceId})`);
+      } else if (res?.netboxSync?.status === 'error') {
+        showToast?.(`Added to map, NetBox error: ${res.netboxSync.message}`);
+      }
+
+      return res?.node ? { ...node, ...res.node } : node;
     },
-    [isAdmin, activeSiteId, nodes]
+    [isAdmin, activeSiteId, nodes, showToast]
   );
 
   const updateNodeDetails = useCallback(

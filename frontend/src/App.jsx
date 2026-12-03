@@ -470,7 +470,18 @@ export default function App() {
     } else if (itemType === 'remote_peer') {
       openCreateRemotePeerModal(x - NODE_CENTER_OFFSET, y - NODE_CENTER_OFFSET);
     } else {
-      topology.addNode(itemType, x - NODE_CENTER_OFFSET, y - NODE_CENTER_OFFSET);
+      const typeCount = activeNodes.filter((n) => n.type === itemType).length + 1;
+      const labelPrefix =
+        itemType === 'fex' ? 'FEX' : itemType.charAt(0).toUpperCase() + itemType.slice(1);
+      setEditingNode({
+        isNew: true,
+        type: itemType,
+        name: `${labelPrefix}-${typeCount}`,
+        description: '',
+        url: '',
+        x: x - NODE_CENTER_OFFSET,
+        y: y - NODE_CENTER_OFFSET
+      });
     }
   };
 
@@ -1173,16 +1184,37 @@ export default function App() {
 
       <NodeModal
         node={editingNode}
+        activeSite={activeSite}
+        netboxConfig={netboxConfig}
         isAdmin={isAdmin}
         onChange={setEditingNode}
-        onSave={async (e) => {
+        onSave={async (e, netboxPayload = null) => {
           e.preventDefault();
           if (!editingNode) return;
-          await topology.updateNodeDetails(editingNode.id, {
-            name: editingNode.name || '',
-            description: editingNode.description || '',
-            url: editingNode.url || ''
-          });
+          if (editingNode.isNew) {
+            const created = await topology.addNode(
+              editingNode.type,
+              editingNode.x,
+              editingNode.y,
+              {
+                name: editingNode.name || '',
+                description: editingNode.description || '',
+                url: editingNode.url || '',
+                createInNetbox: netboxPayload
+              }
+            );
+            if (created) {
+              setSelectedNodeIds([created.id]);
+              setSelectedZoneIds([]);
+              setSelectedLinkId(null);
+            }
+          } else {
+            await topology.updateNodeDetails(editingNode.id, {
+              name: editingNode.name || '',
+              description: editingNode.description || '',
+              url: editingNode.url || ''
+            });
+          }
           setEditingNode(null);
         }}
         onDelete={(id) => {
