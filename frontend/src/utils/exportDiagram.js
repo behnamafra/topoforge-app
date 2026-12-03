@@ -1,14 +1,19 @@
-import { NODE_SIZE, NODE_CENTER_OFFSET } from '../constants/topology';
+import {
+  NODE_SIZE,
+  NODE_CENTER_OFFSET,
+  ZONE_COLORS,
+  NETBOX_STATUS_STYLES
+} from '../constants/topology';
+import { getDeviceIconInnerSvg } from '../components/icons/DeviceIcons';
 import { buildParallelLinkMap, computeLinkGeometry } from './linkGeometry';
 
-const SVG_ZONE_COLORS = {
-  blue: { fill: 'rgba(59,130,246,0.08)', stroke: '#3b82f6', badge: '#1d4ed8', text: '#dbeafe' },
-  emerald: { fill: 'rgba(16,185,129,0.08)', stroke: '#10b981', badge: '#047857', text: '#d1fae5' },
-  amber: { fill: 'rgba(245,158,11,0.08)', stroke: '#f59e0b', badge: '#b45309', text: '#fef3c7' },
-  purple: { fill: 'rgba(168,85,247,0.08)', stroke: '#a855f7', badge: '#7e22ce', text: '#f3e8ff' },
-  rose: { fill: 'rgba(244,63,94,0.08)', stroke: '#f43f5e', badge: '#be123c', text: '#ffe4e6' },
-  cyan: { fill: 'rgba(6,182,212,0.08)', stroke: '#06b6d4', badge: '#0e7490', text: '#cffafe' }
-};
+function hexToRgba(hex, alpha) {
+  const clean = (hex || '#3b82f6').replace('#', '');
+  const r = parseInt(clean.substring(0, 2), 16) || 59;
+  const g = parseInt(clean.substring(2, 4), 16) || 130;
+  const b = parseInt(clean.substring(4, 6), 16) || 246;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
 
 function escapeXml(value) {
   return String(value ?? '')
@@ -135,17 +140,20 @@ function buildTopologySvg({ site, nodes, links, zones, localNodePositions, local
   const zonesSvg = zones
     .map((z) => {
       const r = localZoneRects[z.id] || z;
-      const theme = SVG_ZONE_COLORS[z.color] || SVG_ZONE_COLORS.blue;
+      const zoneDef = ZONE_COLORS[z.color] || ZONE_COLORS.blue;
+      const strokeHex = zoneDef.hex;
+      const fillRgba = hexToRgba(strokeHex, 0.1);
+      const badgeFill = hexToRgba(strokeHex, 0.85);
       const dash = z.borderStyle === 'solid' ? '' : 'stroke-dasharray="6,5"';
       const titleText = escapeXml(z.title || 'Zone');
-      const badgeW = Math.max(60, titleText.length * 7 + 20);
+      const badgeW = Math.max(60, (z.title || 'Zone').length * 6.8 + 20);
 
       return `
         <g>
-          <rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" rx="16"
-                fill="${theme.fill}" stroke="${theme.stroke}" stroke-width="2" ${dash} />
-          <rect x="${r.x}" y="${r.y}" width="${badgeW}" height="24" rx="8" fill="${theme.badge}" />
-          <text x="${r.x + 10}" y="${r.y + 16}" fill="${theme.text}"
+          <rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" rx="14"
+                fill="${fillRgba}" stroke="${strokeHex}" stroke-width="1.8" ${dash} />
+          <rect x="${r.x + 8}" y="${r.y + 8}" width="${badgeW}" height="22" rx="6" fill="${badgeFill}" />
+          <text x="${r.x + 18}" y="${r.y + 23}" fill="#ffffff"
                 font-family="sans-serif" font-size="11" font-weight="600">${titleText}</text>
         </g>`;
     })
@@ -240,21 +248,33 @@ function buildTopologySvg({ site, nodes, links, zones, localNodePositions, local
       const pos = localNodePositions[n.id] || { x: n.x, y: n.y };
       const isRemote = n.type === 'remote_peer';
       const label = escapeXml(n.name || 'Device');
-      const typeTag = escapeXml((isRemote ? n.remoteDeviceType || 'PEER' : n.type || 'NODE').toUpperCase());
-      const labelW = Math.max(48, (n.name || 'Device').length * 6.8 + 14);
+      const labelW = Math.max(48, (n.name || 'Device').length * 6.6 + 14);
+
+      const iconMarkup =
+        isRemote && n.remoteDeviceType
+          ? `
+            <rect x="-3" y="-3" width="${NODE_SIZE + 6}" height="${NODE_SIZE + 6}" rx="12"
+                  fill="rgba(6,182,212,0.12)" stroke="#22d3ee" stroke-width="1.5" stroke-dasharray="4,3" />
+            <svg x="2" y="2" width="${NODE_SIZE - 4}" height="${NODE_SIZE - 4}" viewBox="0 0 100 100">
+              ${getDeviceIconInnerSvg(n.remoteDeviceType)}
+            </svg>`
+          : `
+            <svg x="0" y="0" width="${NODE_SIZE}" height="${NODE_SIZE}" viewBox="0 0 100 100">
+              ${getDeviceIconInnerSvg(n.type)}
+            </svg>`;
+
+      const statusStyle = n.netboxStatus ? NETBOX_STATUS_STYLES[n.netboxStatus] : null;
+      const statusDotMarkup = statusStyle
+        ? `<circle cx="${NODE_SIZE - 4}" cy="4" r="4.5" fill="${statusStyle.hex}" stroke="#18181b" stroke-width="1.5" />`
+        : '';
 
       return `
         <g transform="translate(${pos.x}, ${pos.y})">
-          <rect x="2" y="2" width="${NODE_SIZE - 4}" height="${NODE_SIZE - 4}" rx="14"
-                fill="${isRemote ? '#083344' : '#27272a'}"
-                stroke="${isRemote ? '#22d3ee' : '#3b82f6'}"
-                stroke-width="2" ${isRemote ? 'stroke-dasharray="4,3"' : ''} />
-          <text x="${NODE_CENTER_OFFSET}" y="${NODE_CENTER_OFFSET + 3}" text-anchor="middle"
-                fill="${isRemote ? '#67e8f9' : '#93c5fd'}" font-family="sans-serif"
-                font-size="9" font-weight="700">${typeTag.slice(0, 8)}</text>
-          <rect x="${NODE_CENTER_OFFSET - labelW / 2}" y="${NODE_SIZE + 6}" width="${labelW}" height="18" rx="4"
-                fill="${isRemote ? '#083344' : '#27272a'}" />
-          <text x="${NODE_CENTER_OFFSET}" y="${NODE_SIZE + 18}" text-anchor="middle"
+          ${iconMarkup}
+          ${statusDotMarkup}
+          <rect x="${NODE_CENTER_OFFSET - labelW / 2}" y="${NODE_SIZE + 5}" width="${labelW}" height="18" rx="4"
+                fill="${isRemote ? '#083344' : '#18181b'}" fill-opacity="0.9" />
+          <text x="${NODE_CENTER_OFFSET}" y="${NODE_SIZE + 17}" text-anchor="middle"
                 fill="#e5e7eb" font-family="sans-serif" font-size="11" font-weight="500">${label}</text>
         </g>`;
     })
