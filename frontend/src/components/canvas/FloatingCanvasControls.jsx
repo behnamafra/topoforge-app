@@ -179,7 +179,7 @@ export default function FloatingCanvasControls({
       {/* Bottom-Left Floating Viewport (Zoom) & Layer Visibility Dock */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute bottom-5 left-5 z-30 flex items-center bg-neutral-900/90 backdrop-blur-md border border-neutral-800 rounded-full p-1 shadow-xl gap-1"
+        className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center bg-neutral-900/90 backdrop-blur-md border border-neutral-800 rounded-full p-1 shadow-xl gap-1"
       >
         <button
           type="button"
@@ -242,7 +242,7 @@ export default function FloatingCanvasControls({
           </button>
 
           {layersMenuOpen && (
-            <div className="absolute bottom-full left-0 mb-2 w-56 bg-[#252526] border border-neutral-700 rounded-xl shadow-2xl py-2 z-[120]">
+            <div className="absolute bottom-full right-0 mb-2 w-56 bg-[#252526] border border-neutral-700 rounded-xl shadow-2xl py-2 z-[120]">
               <div className="px-3.5 pb-1.5 mb-1 border-b border-neutral-800 flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                   Canvas Layers
