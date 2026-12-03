@@ -140,17 +140,17 @@ async function netboxFetchAll(endpoint) {
 // Map NetBox Device Role / Model to TopoForge Icon Type
 function mapNetboxDeviceType(nbDevice) {
   const roleStr = `${nbDevice.role?.slug || ''} ${nbDevice.role?.name || ''}`.toLowerCase();
-  const modelStr = `${nbDevice.device_type?.model || ''} ${nbDevice.name || ''}`.toLowerCase();
+  const modelStr = `${nbDevice.device_type?.manufacturer?.name || ''} ${nbDevice.device_type?.model || ''} ${nbDevice.name || ''}`.toLowerCase();
   const combined = `${roleStr} ${modelStr}`;
 
-  if (/\bfex\b|nexus[-_\s]?2|n2k/.test(combined)) return 'fex';
-  if (/firewall|\bfw\b|fortigate|palo|asa\b|srx|checkpoint/.test(combined)) return 'firewall';
-  if (/router|\brtr\b|\bpe\b|\bce\b|wan|bgp|asr|isr|mx\d/.test(roleStr) || /\b(asr|isr|mx\d{3}|ccr)\b/.test(modelStr)) return 'router';
+  if (/\bfex\b|nexus[-_\s]?2|n2k|fabric[-_\s]?extender/.test(combined)) return 'fex';
+  if (/firewall|\bfw\b|fortigate|forti|palo|asa\b|srx|checkpoint|pfsense|opnsense|sophos|sonicwall|watchguard|security/.test(combined)) return 'firewall';
+  if (/router|\brtr\b|\bpe\b|\bce\b|wan|bgp|gateway|\bgw\b|edge|mikrotik|routeros|vyos|asr|isr|mx\d|ccr|usg|udm/.test(combined)) return 'router';
   if (/core|spine|l3|layer[-_\s]?3|distribution|dist/.test(combined)) return 'switch_l3';
-  if (/switch|\bsw\b|leaf|access|tor\b|nexus|catalyst/.test(combined)) return 'switch_l2';
-  if (/server|\bsrv\b|host|esxi|hypervisor|storage|\bnas\b|proliant|poweredge/.test(combined)) return 'server';
-  if (/cloud|\bisp\b/.test(combined)) return 'cloud';
-  if (/\bpc\b|workstation|client|endpoint/.test(combined)) return 'pc';
+  if (/switch|\bsw\b|leaf|access|tor\b|nexus|catalyst|aruba|unifi/.test(combined)) return 'switch_l2';
+  if (/server|\bsrv\b|host|esxi|vmware|proxmox|hypervisor|storage|\bnas\b|\bsan\b|proliant|poweredge|supermicro|ucs|lenovo|dell|hp\b/.test(combined)) return 'server';
+  if (/cloud|\bisp\b|internet/.test(combined)) return 'cloud';
+  if (/\bpc\b|workstation|client|endpoint|desktop|laptop/.test(combined)) return 'pc';
 
   return 'switch_l2';
 }

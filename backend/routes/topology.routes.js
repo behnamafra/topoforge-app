@@ -137,6 +137,7 @@ router.put('/nodes/:id', requireAuth, requireAdmin, (req, res) => {
     name,
     description,
     url,
+    type,
     remoteSiteId,
     remoteSiteName,
     remoteSiteSlug,
@@ -163,7 +164,22 @@ router.put('/nodes/:id', requireAuth, requireAdmin, (req, res) => {
       req.params.id
     );
   } else {
-    db.prepare('UPDATE nodes SET name = ?, description = ?, url = ? WHERE id = ?').run(name, description, url, req.params.id);
+    if (type) {
+      db.prepare('UPDATE nodes SET name = ?, description = ?, url = ?, type = ? WHERE id = ?').run(
+        name,
+        description,
+        url,
+        type,
+        req.params.id
+      );
+    } else {
+      db.prepare('UPDATE nodes SET name = ?, description = ?, url = ? WHERE id = ?').run(
+        name,
+        description,
+        url,
+        req.params.id
+      );
+    }
   }
   res.json({ success: true });
 });

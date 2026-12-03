@@ -8,8 +8,27 @@ import {
   RefreshCw,
   Loader2,
   Search,
-  ShieldCheck
+  ShieldCheck,
+  Router,
+  Layers,
+  Network,
+  Cpu,
+  Shield,
+  HardDrive,
+  Cloud,
+  Monitor
 } from 'lucide-react';
+
+const DEVICE_ICON_OPTIONS = [
+  { value: 'router', label: 'Router', Icon: Router },
+  { value: 'switch_l3', label: 'Switch L3', Icon: Layers },
+  { value: 'switch_l2', label: 'Switch L2', Icon: Network },
+  { value: 'fex', label: 'FEX', Icon: Cpu },
+  { value: 'firewall', label: 'Firewall', Icon: Shield },
+  { value: 'server', label: 'Server', Icon: HardDrive },
+  { value: 'cloud', label: 'Cloud', Icon: Cloud },
+  { value: 'pc', label: 'End Device', Icon: Monitor }
+];
 import { API_BASE, TOKEN_STORAGE_KEY, NETBOX_STATUS_STYLES } from '../../constants/topology';
 
 let cachedNetboxMetadata = null;
@@ -274,6 +293,39 @@ export default function NodeModal({
                 className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
               />
             </div>
+
+            {node.type !== 'remote_peer' && (
+              <div>
+                <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                  Device Icon
+                </label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {DEVICE_ICON_OPTIONS.map(({ value, label, Icon }) => {
+                    const selected = (node.type || 'switch_l2') === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => {
+                          onChange({ ...node, type: value });
+                          if (isNew && nbMetadata?.roles?.length > 0) {
+                            setNbRoleId(matchDefaultRole(nbMetadata.roles, value));
+                          }
+                        }}
+                        className={`flex flex-col items-center justify-center gap-1 py-2 px-1 rounded-lg border text-[10.5px] font-medium transition-colors ${
+                          selected
+                            ? 'bg-blue-600/20 border-blue-500 text-blue-200'
+                            : 'bg-neutral-800/80 border-neutral-700/80 text-neutral-400 hover:text-neutral-200 hover:border-neutral-600'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 ${selected ? 'text-blue-400' : 'text-neutral-400'}`} />
+                        <span className="truncate max-w-full">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {canRegisterNetbox && (
               <div className="rounded-xl border border-cyan-500/30 bg-cyan-950/15 p-3 space-y-3">

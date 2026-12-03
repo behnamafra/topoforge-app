@@ -1212,7 +1212,8 @@ export default function App() {
             await topology.updateNodeDetails(editingNode.id, {
               name: editingNode.name || '',
               description: editingNode.description || '',
-              url: editingNode.url || ''
+              url: editingNode.url || '',
+              type: editingNode.type || 'switch_l2'
             });
           }
           setEditingNode(null);
