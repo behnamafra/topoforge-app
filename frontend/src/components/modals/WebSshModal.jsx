@@ -17,15 +17,36 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 
-const TOKEN_STORAGE_KEY = 'topoforge_token';
+function isTopoForgeToken(val) {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  const parts = trimmed.split('.');
+  if (parts.length !== 2 || parts[0].length < 10 || parts[1].length < 10) return false;
+  try {
+    const b64 = parts[0].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(b64));
+    return Boolean(payload && payload.id && payload.role && payload.exp);
+  } catch {
+    return false;
+  }
+}
 
 function getSessionToken() {
-  return (
-    localStorage.getItem(TOKEN_STORAGE_KEY) ||
-    localStorage.getItem('topoforge_token') ||
-    localStorage.getItem('token') ||
-    ''
-  );
+  for (const store of [window.localStorage, window.sessionStorage]) {
+    try {
+      for (let i = 0; i < store.length; i++) {
+        const key = store.key(i);
+        const raw = key ? store.getItem(key) : null;
+        if (!raw) continue;
+        if (isTopoForgeToken(raw)) return raw.trim();
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && isTopoForgeToken(parsed.token)) return parsed.token.trim();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+  return '';
 }
 
 function extractInitialHost(node) {
