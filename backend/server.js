@@ -1,3 +1,4 @@
+const http = require('http');
 const express = require('express');
 const cors = require('cors');
 
@@ -14,6 +15,7 @@ const usersRoutes = require('./routes/users.routes');
 const topologyRoutes = require('./routes/topology.routes');
 const netboxRoutes = require('./routes/netbox.routes');
 const { registerModules } = require('./modules');
+const { attachSshWebSocketServer } = require('./services/sshTerminal.service');
 
 const app = express();
 app.use(cors());
@@ -28,5 +30,8 @@ app.use('/api', topologyRoutes);
 // 5. Register optional plugin modules (Zabbix, Ping Check, Audit Log)
 registerModules(app);
 
+const server = http.createServer(app);
+attachSshWebSocketServer(server);
+
 const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log(`TopoForge Backend running on port ${PORT}`));
+server.listen(PORT, () => console.log(`TopoForge Backend running on port ${PORT}`));
