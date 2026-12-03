@@ -1,0 +1,1224 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Network, Plus, LogOut } from 'lucide-react';
+import {
+  NODE_SIZE,
+  NODE_CENTER_OFFSET,
+  MIN_ZONE_WIDTH,
+  MIN_ZONE_HEIGHT,
+  ZOOM_MIN,
+  ZOOM_MAX,
+  ZOOM_STEP
+} from './constants/topology';
+import { useAuth } from './hooks/useAuth';
+import { useTopology } from './hooks/useTopology';
+import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
+
+import LoginScreen from './components/auth/LoginScreen';
+import Navbar from './components/layout/Navbar';
+import Sidebar from './components/layout/Sidebar';
+import TopologyCanvas from './components/canvas/TopologyCanvas';
+import NodeModal from './components/modals/NodeModal';
+import LinkModal from './components/modals/LinkModal';
+import ZoneModal from './components/modals/ZoneModal';
+import RemotePeerModal from './components/modals/RemotePeerModal';
+import NetboxModal from './components/modals/NetboxModal';
+import UsersModal from './components/modals/UsersModal';
+import QuickSearchModal from './components/modals/QuickSearchModal';
+import SiteModals from './components/modals/SiteModals';
+
+export default function App() {
+  const [statusMessage, setStatusMessage] = useState(null);
+  const showToast = useCallback((msg) => {
+    setStatusMessage(msg);
+    setTimeout(() => setStatusMessage(null), 3200);
+  }, []);
+
+  // Auth & Topology Hooks
+  const {
+    currentUser,
+    setCurrentUser,
+    isAdmin,
+    authChecking,
+    loginError,
+    loginSubmitting,
+    login,
+    logout
+  } = useAuth();
+
+  const topology = useTopology({ currentUser, isAdmin, showToast });
+  const {
+    sites,
+    nodes,
+    links,
+    zones,
+    activeSiteId,
+    setActiveSiteId,
+    activeSite,
+    activeNodes,
+    activeLinks,
+    activeZones,
+    loading,
+    localNodePositions,
+    setLocalNodePositions,
+    localZoneRects,
+    setLocalZoneRects,
+    netboxConfig,
+    setNetboxConfig,
+    netboxSyncing
+  } = topology;
+
+  // UI & Canvas States
+  const [mode, setMode] = useState('select');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const [isSpacePressed, setIsSpacePressed] = useState(false);
+
+  // Selection & Interaction States
+  const [selectedNodeIds, setSelectedNodeIds] = useState([]);
+  const [selectedZoneIds, setSelectedZoneIds] = useState([]);
+  const [selectedLinkId, setSelectedLinkId] = useState(null);
+  const [highlightedNodeId, setHighlightedNodeId] = useState(null);
+  const [selectionBox, setSelectionBox] = useState(null);
+  const [dragState, setDragState] = useState(null);
+  const [resizingZoneState, setResizingZoneState] = useState(null);
+  const [connectingState, setConnectingState] = useState(null);
+  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+
+  // Modals State
+  const [showSiteModal, setShowSiteModal] = useState(false);
+  const [newSiteName, setNewSiteName] = useState('');
+  const [editingSite, setEditingSite] = useState(null);
+  const [siteToDelete, setSiteToDelete] = useState(null);
+  const [editingNode, setEditingNode] = useState(null);
+  const [editingLink, setEditingLink] = useState(null);
+  const [editingZone, setEditingZone] = useState(null);
+  const [remotePeerModal, setRemotePeerModal] = useState(null);
+  const [showNetboxModal, setShowNetboxModal] = useState(false);
+  const [netboxInitialTab, setNetboxInitialTab] = useState('import');
+  const [showUsersModal, setShowUsersModal] = useState(false);
+  const [showQuickSearch, setShowQuickSearch] = useState(false);
+
+  const canvasWrapperRef = useRef(null);
+  const panStartRef = useRef({ x: 0, y: 0 });
+  const initialPanOffsetRef = useRef({ x: 0, y: 0 });
+
+  const clearAllSelections = useCallback(() => {
+    setSelectedNodeIds([]);
+    setSelectedZoneIds([]);
+    setSelectedLinkId(null);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    logout();
+    setShowUsersModal(false);
+    setShowNetboxModal(false);
+    setShowQuickSearch(false);
+    setEditingNode(null);
+    setEditingLink(null);
+    setEditingZone(null);
+    setMode('select');
+  }, [logout]);
+
+  // --- Coordinate Helper ---
+  const getScaledCoordinates = useCallback(
+    (clientX, clientY) => {
+      if (!canvasWrapperRef.current) return { x: 0, y: 0 };
+      const rect = canvasWrapperRef.current.getBoundingClientRect();
+      return {
+        x: (clientX - rect.left - panOffset.x) / zoomScale,
+        y: (clientY - rect.top - panOffset.y) / zoomScale
+      };
+    },
+    [panOffset, zoomScale]
+  );
+
+  // --- Zoom & Fit to Screen ---
+  const zoomIn = () => setZoomScale((p) => Math.min(p + ZOOM_STEP, ZOOM_MAX));
+  const zoomOut = () => setZoomScale((p) => Math.max(p - ZOOM_STEP, ZOOM_MIN));
+  const resetZoom = () => {
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  };
+
+  const handleFitToScreen = useCallback(() => {
+    if (!canvasWrapperRef.current) return;
+    const rect = canvasWrapperRef.current.getBoundingClientRect();
+    if (activeNodes.length === 0 && activeZones.length === 0) {
+      resetZoom();
+      return;
+    }
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+
+    activeNodes.forEach((n) => {
+      const pos = localNodePositions[n.id] || { x: n.x, y: n.y };
+      minX = Math.min(minX, pos.x - 30);
+      minY = Math.min(minY, pos.y - 20);
+      maxX = Math.max(maxX, pos.x + NODE_SIZE + 30);
+      maxY = Math.max(maxY, pos.y + NODE_SIZE + 45);
+    });
+
+    activeZones.forEach((z) => {
+      const r = localZoneRects[z.id] || z;
+      minX = Math.min(minX, r.x);
+      minY = Math.min(minY, r.y);
+      maxX = Math.max(maxX, r.x + r.width);
+      maxY = Math.max(maxY, r.y + r.height);
+    });
+
+    const contentW = Math.max(100, maxX - minX);
+    const contentH = Math.max(100, maxY - minY);
+    const pad = 64;
+
+    const scaleX = (rect.width - pad * 2) / contentW;
+    const scaleY = (rect.height - pad * 2) / contentH;
+    const nextScale = Math.min(Math.max(Math.min(scaleX, scaleY), ZOOM_MIN), 1.5);
+
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+
+    setZoomScale(nextScale);
+    setPanOffset({
+      x: rect.width / 2 - centerX * nextScale,
+      y: rect.height / 2 - centerY * nextScale
+    });
+  }, [activeNodes, activeZones, localNodePositions, localZoneRects]);
+
+  // --- Focus / Jump Helpers ---
+  const focusOnPoint = useCallback(
+    (x, y, targetZoom = Math.max(zoomScale, 1)) => {
+      if (!canvasWrapperRef.current) return;
+      const rect = canvasWrapperRef.current.getBoundingClientRect();
+      setZoomScale(targetZoom);
+      setPanOffset({
+        x: rect.width / 2 - x * targetZoom,
+        y: rect.height / 2 - y * targetZoom
+      });
+    },
+    [zoomScale]
+  );
+
+  const handleJumpToRemoteSite = useCallback(
+    (peerNode) => {
+      const targetSite = sites.find(
+        (s) =>
+          (peerNode.remoteSiteId && s.id === peerNode.remoteSiteId) ||
+          (peerNode.remoteSiteSlug && s.netboxSiteSlug === peerNode.remoteSiteSlug) ||
+          (peerNode.remoteSiteName &&
+            s.name.toLowerCase() === peerNode.remoteSiteName.toLowerCase())
+      );
+
+      if (!targetSite) {
+        showToast(
+          peerNode.remoteSiteName
+            ? `Site "${peerNode.remoteSiteName}" is not in TopoForge yet.`
+            : 'No target site linked to this Remote Peer yet.'
+        );
+        return;
+      }
+
+      setActiveSiteId(targetSite.id);
+      clearAllSelections();
+
+      const targetDevice = nodes.find(
+        (n) =>
+          n.siteId === targetSite.id &&
+          ((peerNode.remoteNodeId && n.id === peerNode.remoteNodeId) ||
+            (peerNode.netboxDeviceId &&
+              Number(n.netboxDeviceId) === Number(peerNode.netboxDeviceId)) ||
+            (n.type !== 'remote_peer' &&
+              n.name.toLowerCase() === peerNode.name.toLowerCase()))
+      );
+
+      if (targetDevice) {
+        const pos = localNodePositions[targetDevice.id] || {
+          x: targetDevice.x,
+          y: targetDevice.y
+        };
+        focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET);
+        setSelectedNodeIds([targetDevice.id]);
+        setHighlightedNodeId(targetDevice.id);
+        setTimeout(() => setHighlightedNodeId(null), 2600);
+        showToast(`Jumped to ${targetSite.name} → ${targetDevice.name}`);
+      } else {
+        setPanOffset({ x: 0, y: 0 });
+        showToast(`Switched to site "${targetSite.name}"`);
+      }
+    },
+    [sites, nodes, localNodePositions, setActiveSiteId, clearAllSelections, focusOnPoint, showToast]
+  );
+
+  const handleQuickSearchSelect = useCallback(
+    (res) => {
+      if (res.siteId && res.siteId !== activeSiteId) {
+        setActiveSiteId(res.siteId);
+      }
+      clearAllSelections();
+
+      if (res.kind === 'node') {
+        const pos = localNodePositions[res.item.id] || { x: res.item.x, y: res.item.y };
+        focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET, 1.1);
+        setSelectedNodeIds([res.item.id]);
+        setHighlightedNodeId(res.item.id);
+        setTimeout(() => setHighlightedNodeId(null), 2600);
+      } else if (res.kind === 'zone') {
+        const r = localZoneRects[res.item.id] || res.item;
+        focusOnPoint(r.x + r.width / 2, r.y + r.height / 2, 1);
+        setSelectedZoneIds([res.item.id]);
+      } else if (res.kind === 'link') {
+        const src = nodes.find((n) => n.id === res.item.sourceId);
+        const dst = nodes.find((n) => n.id === res.item.targetId);
+        if (src && dst) {
+          const sPos = localNodePositions[src.id] || { x: src.x, y: src.y };
+          const tPos = localNodePositions[dst.id] || { x: dst.x, y: dst.y };
+          focusOnPoint(
+            (sPos.x + tPos.x) / 2 + NODE_CENTER_OFFSET,
+            (sPos.y + tPos.y) / 2 + NODE_CENTER_OFFSET,
+            1.1
+          );
+        }
+        setSelectedLinkId(res.item.id);
+      }
+    },
+    [activeSiteId, setActiveSiteId, clearAllSelections, localNodePositions, localZoneRects, nodes, focusOnPoint]
+  );
+
+  // --- Share & Export Handlers ---
+  const handleCopyDeepLink = async () => {
+    if (!activeSite) return;
+    const queryParam = activeSite.netboxSiteSlug
+      ? `site_slug=${encodeURIComponent(activeSite.netboxSiteSlug)}`
+      : `site=${encodeURIComponent(activeSite.id)}`;
+    const shareUrl = `${window.location.origin}${window.location.pathname}?${queryParam}`;
+
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = shareUrl;
+        textArea.style.position = 'fixed';
+        textArea.style.left = '-9999px';
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+      showToast('Copied direct site link');
+    } catch (_) {
+      showToast('Could not copy link');
+    }
+  };
+
+  const getExportParams = () => ({
+    site: activeSite,
+    nodes: activeNodes,
+    links: activeLinks,
+    zones: activeZones,
+    localNodePositions,
+    localZoneRects
+  });
+
+  const handleExportJson = () => {
+    exportSiteAsJson(getExportParams());
+    showToast(`Exported "${activeSite?.name}" as JSON`);
+  };
+
+  const handleExportSvg = () => {
+    exportSiteAsSvg(getExportParams());
+    showToast(`Exported "${activeSite?.name}" as SVG`);
+  };
+
+  const handleExportPng = async () => {
+    try {
+      await exportSiteAsPng(getExportParams());
+      showToast(`Exported "${activeSite?.name}" as PNG (2x)`);
+    } catch (_) {
+      showToast('Failed to export PNG image');
+    }
+  };
+
+  // --- Remote Peer Modal Opener ---
+  const openCreateRemotePeerModal = (rawX = 240, rawY = 120) => {
+    if (!isAdmin) return;
+    const otherSites = sites.filter((s) => s.id !== activeSiteId);
+    const defaultTargetSite = otherSites[0] || null;
+    const defaultSiteDevices = defaultTargetSite
+      ? nodes.filter((n) => n.siteId === defaultTargetSite.id && n.type !== 'remote_peer')
+      : [];
+    const defaultDevice = defaultSiteDevices[0] || null;
+
+    setRemotePeerModal({
+      isNew: true,
+      x: rawX,
+      y: rawY,
+      remoteSiteId: defaultTargetSite?.id || '',
+      remoteSiteName: defaultTargetSite?.name || '',
+      remoteSiteSlug: defaultTargetSite?.netboxSiteSlug || '',
+      remoteNodeId: defaultDevice?.id || '',
+      name: defaultDevice?.name || 'Remote-RTR-01',
+      remoteDeviceType: defaultDevice?.type || 'router',
+      description: defaultTargetSite ? `Inter-site link to ${defaultTargetSite.name}` : '',
+      url: defaultDevice?.url || '',
+      createReciprocal: Boolean(defaultTargetSite && defaultDevice),
+      localAnchorNodeId: activeNodes.find((n) => n.type !== 'remote_peer')?.id || ''
+    });
+  };
+
+  // --- Drag & Drop (Sidebar -> Canvas) ---
+  const handleDragStart = (e, itemType) => {
+    if (!isAdmin) return e.preventDefault();
+    e.dataTransfer.setData('itemType', itemType);
+    e.dataTransfer.effectAllowed = 'copy';
+  };
+
+  const handleDragOver = (e) => {
+    if (!isAdmin) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDrop = (e) => {
+    if (!isAdmin) return;
+    e.preventDefault();
+    const itemType = e.dataTransfer.getData('itemType');
+    if (!itemType) return;
+
+    const { x, y } = getScaledCoordinates(e.clientX, e.clientY);
+    if (itemType === 'zone_box') {
+      topology.addZone(x - 140, y - 95).then((z) => {
+        if (z) {
+          setSelectedZoneIds([z.id]);
+          setSelectedNodeIds([]);
+          setSelectedLinkId(null);
+        }
+      });
+    } else if (itemType === 'remote_peer') {
+      openCreateRemotePeerModal(x - NODE_CENTER_OFFSET, y - NODE_CENTER_OFFSET);
+    } else {
+      topology.addNode(itemType, x - NODE_CENTER_OFFSET, y - NODE_CENTER_OFFSET);
+    }
+  };
+
+  // --- Pointer / Drag / Resize / Marquee Handlers ---
+  const beginGroupDrag = (clientX, clientY, targetNodeIds, targetZoneIds) => {
+    const startCanvasPos = getScaledCoordinates(clientX, clientY);
+    const initialNodes = {};
+    targetNodeIds.forEach((id) => {
+      const node = activeNodes.find((n) => n.id === id);
+      if (node) {
+        const pos = localNodePositions[id] || { x: node.x, y: node.y };
+        initialNodes[id] = { x: pos.x, y: pos.y };
+      }
+    });
+
+    const initialZones = {};
+    targetZoneIds.forEach((id) => {
+      const zone = activeZones.find((z) => z.id === id);
+      if (zone) {
+        const rect = localZoneRects[id] || {
+          x: zone.x,
+          y: zone.y,
+          width: zone.width,
+          height: zone.height
+        };
+        initialZones[id] = { ...rect };
+      }
+    });
+
+    setDragState({ startCanvasPos, initialNodes, initialZones });
+  };
+
+  const handleCanvasPointerDown = (e) => {
+    if (!isAdmin || e.button === 1 || isSpacePressed || mode === 'pan') {
+      setIsPanning(true);
+      panStartRef.current = { x: e.clientX, y: e.clientY };
+      initialPanOffsetRef.current = { ...panOffset };
+      if (!isAdmin) clearAllSelections();
+      try {
+        canvasWrapperRef.current?.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      return;
+    }
+
+    if (e.button === 0 && mode === 'select') {
+      const scaledPos = getScaledCoordinates(e.clientX, e.clientY);
+      setSelectionBox({
+        startX: scaledPos.x,
+        startY: scaledPos.y,
+        currentX: scaledPos.x,
+        currentY: scaledPos.y,
+        additive: e.shiftKey
+      });
+      if (!e.shiftKey) clearAllSelections();
+      try {
+        canvasWrapperRef.current?.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    } else if (mode === 'link' || mode === 'port-channel') {
+      setConnectingState(null);
+      clearAllSelections();
+    }
+  };
+
+  const handleCanvasPointerMove = (e) => {
+    if (isPanning) {
+      setPanOffset({
+        x: initialPanOffsetRef.current.x + (e.clientX - panStartRef.current.x),
+        y: initialPanOffsetRef.current.y + (e.clientY - panStartRef.current.y)
+      });
+      return;
+    }
+    if (!isAdmin) return;
+
+    const scaledPos = getScaledCoordinates(e.clientX, e.clientY);
+    setMousePos(scaledPos);
+
+    if (resizingZoneState) {
+      const dx = scaledPos.x - resizingZoneState.startCanvasPos.x;
+      const dy = scaledPos.y - resizingZoneState.startCanvasPos.y;
+      setLocalZoneRects((prev) => ({
+        ...prev,
+        [resizingZoneState.id]: {
+          ...resizingZoneState.initialRect,
+          width: Math.max(MIN_ZONE_WIDTH, resizingZoneState.initialRect.width + dx),
+          height: Math.max(MIN_ZONE_HEIGHT, resizingZoneState.initialRect.height + dy)
+        }
+      }));
+      return;
+    }
+
+    if (dragState) {
+      const dx = scaledPos.x - dragState.startCanvasPos.x;
+      const dy = scaledPos.y - dragState.startCanvasPos.y;
+
+      if (Object.keys(dragState.initialNodes).length > 0) {
+        setLocalNodePositions((prev) => {
+          const updated = { ...prev };
+          Object.entries(dragState.initialNodes).forEach(([id, initPos]) => {
+            updated[id] = { x: initPos.x + dx, y: initPos.y + dy };
+          });
+          return updated;
+        });
+      }
+
+      if (Object.keys(dragState.initialZones).length > 0) {
+        setLocalZoneRects((prev) => {
+          const updated = { ...prev };
+          Object.entries(dragState.initialZones).forEach(([id, initRect]) => {
+            updated[id] = { ...initRect, x: initRect.x + dx, y: initRect.y + dy };
+          });
+          return updated;
+        });
+      }
+      return;
+    }
+
+    if (selectionBox) {
+      setSelectionBox((prev) => ({ ...prev, currentX: scaledPos.x, currentY: scaledPos.y }));
+    }
+  };
+
+  const handleCanvasPointerUp = async (e) => {
+    if (isPanning) setIsPanning(false);
+
+    if (isAdmin && resizingZoneState) {
+      const finalRect = localZoneRects[resizingZoneState.id];
+      if (finalRect) await topology.persistZoneRect(resizingZoneState.id, finalRect);
+      setResizingZoneState(null);
+    }
+
+    if (isAdmin && dragState) {
+      const movedNodes = {};
+      Object.entries(dragState.initialNodes).forEach(([id, initPos]) => {
+        const finalPos = localNodePositions[id];
+        if (finalPos && (finalPos.x !== initPos.x || finalPos.y !== initPos.y)) {
+          movedNodes[id] = finalPos;
+        }
+      });
+      if (Object.keys(movedNodes).length > 0) {
+        await topology.persistNodePositions(movedNodes);
+      }
+
+      for (const [id, initRect] of Object.entries(dragState.initialZones)) {
+        const finalRect = localZoneRects[id];
+        if (finalRect && (finalRect.x !== initRect.x || finalRect.y !== initRect.y)) {
+          await topology.persistZoneRect(id, finalRect);
+        }
+      }
+      setDragState(null);
+    }
+
+    if (isAdmin && selectionBox) {
+      const minX = Math.min(selectionBox.startX, selectionBox.currentX);
+      const maxX = Math.max(selectionBox.startX, selectionBox.currentX);
+      const minY = Math.min(selectionBox.startY, selectionBox.currentY);
+      const maxY = Math.max(selectionBox.startY, selectionBox.currentY);
+
+      if (maxX - minX >= 5 || maxY - minY >= 5) {
+        const newNodes = activeNodes
+          .filter((n) => {
+            const pos = localNodePositions[n.id] || { x: n.x, y: n.y };
+            const cx = pos.x + NODE_CENTER_OFFSET;
+            const cy = pos.y + NODE_CENTER_OFFSET;
+            return cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
+          })
+          .map((n) => n.id);
+
+        const newZones = activeZones
+          .filter((z) => {
+            const r = localZoneRects[z.id] || z;
+            const zcx = r.x + r.width / 2;
+            const zcy = r.y + r.height / 2;
+            return (
+              (zcx >= minX && zcx <= maxX && zcy >= minY && zcy <= maxY) ||
+              (r.x >= minX && r.x + r.width <= maxX && r.y >= minY && r.y + r.height <= maxY)
+            );
+          })
+          .map((z) => z.id);
+
+        if (selectionBox.additive) {
+          setSelectedNodeIds((prev) => Array.from(new Set([...prev, ...newNodes])));
+          setSelectedZoneIds((prev) => Array.from(new Set([...prev, ...newZones])));
+        } else {
+          setSelectedNodeIds(newNodes);
+          setSelectedZoneIds(newZones);
+        }
+      }
+      setSelectionBox(null);
+    }
+
+    if (canvasWrapperRef.current && e?.pointerId) {
+      try {
+        canvasWrapperRef.current.releasePointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+  };
+
+  const handleNodePointerDown = (e, node) => {
+    if (!isAdmin) {
+      e.stopPropagation();
+      setSelectedNodeIds([node.id]);
+      setSelectedZoneIds([]);
+      setSelectedLinkId(null);
+      return;
+    }
+    if (e.button === 1 || isSpacePressed || mode === 'pan') return;
+    e.stopPropagation();
+    setSelectedLinkId(null);
+
+    if (mode === 'link' || mode === 'port-channel') {
+      const linkType = mode === 'port-channel' ? 'port-channel' : 'standard';
+      if (!connectingState) {
+        setConnectingState({ nodeId: node.id, linkType });
+      } else if (connectingState.nodeId !== node.id) {
+        topology.addLink(connectingState.nodeId, node.id, connectingState.linkType).then((l) => {
+          if (l) {
+            setSelectedLinkId(l.id);
+            setSelectedNodeIds([]);
+            setSelectedZoneIds([]);
+          }
+        });
+        setConnectingState(null);
+      }
+      return;
+    }
+
+    let nextNodes = selectedNodeIds;
+    let nextZones = selectedZoneIds;
+    if (e.shiftKey) {
+      nextNodes = selectedNodeIds.includes(node.id)
+        ? selectedNodeIds.filter((id) => id !== node.id)
+        : [...selectedNodeIds, node.id];
+      setSelectedNodeIds(nextNodes);
+    } else if (!selectedNodeIds.includes(node.id)) {
+      nextNodes = [node.id];
+      nextZones = [];
+      setSelectedNodeIds(nextNodes);
+      setSelectedZoneIds(nextZones);
+    }
+
+    if (nextNodes.includes(node.id)) {
+      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones);
+      try {
+        canvasWrapperRef.current?.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+  };
+
+  const handleNodePointerUp = (e, node) => {
+    if (!isAdmin || isPanning) return;
+    e.stopPropagation();
+    if (
+      (mode === 'link' || mode === 'port-channel') &&
+      connectingState &&
+      connectingState.nodeId !== node.id
+    ) {
+      topology.addLink(connectingState.nodeId, node.id, connectingState.linkType).then((l) => {
+        if (l) {
+          setSelectedLinkId(l.id);
+          setSelectedNodeIds([]);
+          setSelectedZoneIds([]);
+        }
+      });
+      setConnectingState(null);
+    } else if (dragState) {
+      handleCanvasPointerUp(e);
+    }
+  };
+
+  const handleZonePointerDown = (e, zone) => {
+    if (
+      !isAdmin ||
+      e.button === 1 ||
+      isSpacePressed ||
+      mode === 'pan' ||
+      mode === 'link' ||
+      mode === 'port-channel'
+    ) {
+      return;
+    }
+    e.stopPropagation();
+    setSelectedLinkId(null);
+
+    let nextNodes = selectedNodeIds;
+    let nextZones = selectedZoneIds;
+    if (e.shiftKey) {
+      nextZones = selectedZoneIds.includes(zone.id)
+        ? selectedZoneIds.filter((id) => id !== zone.id)
+        : [...selectedZoneIds, zone.id];
+      setSelectedZoneIds(nextZones);
+    } else if (!selectedZoneIds.includes(zone.id)) {
+      nextNodes = [];
+      nextZones = [zone.id];
+      setSelectedNodeIds(nextNodes);
+      setSelectedZoneIds(nextZones);
+    }
+
+    if (nextZones.includes(zone.id)) {
+      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones);
+      try {
+        canvasWrapperRef.current?.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    }
+  };
+
+  const handleZoneResizePointerDown = (e, zone) => {
+    if (!isAdmin) return;
+    e.stopPropagation();
+    const currentRect = localZoneRects[zone.id] || {
+      x: zone.x,
+      y: zone.y,
+      width: zone.width,
+      height: zone.height
+    };
+    setResizingZoneState({
+      id: zone.id,
+      startCanvasPos: getScaledCoordinates(e.clientX, e.clientY),
+      initialRect: { ...currentRect }
+    });
+    try {
+      canvasWrapperRef.current?.setPointerCapture(e.pointerId);
+    } catch (_) {}
+  };
+
+  // --- Wheel Zoom & Pan ---
+  useEffect(() => {
+    const wrapper = canvasWrapperRef.current;
+    if (!wrapper) return;
+    const onWheel = (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const delta = e.deltaY < 0 ? ZOOM_STEP : -ZOOM_STEP;
+        setZoomScale((prev) => Math.min(Math.max(prev + delta, ZOOM_MIN), ZOOM_MAX));
+      } else {
+        setPanOffset((prev) => ({ x: prev.x - e.deltaX, y: prev.y - e.deltaY }));
+      }
+    };
+    wrapper.addEventListener('wheel', onWheel, { passive: false });
+    return () => wrapper.removeEventListener('wheel', onWheel);
+  }, [currentUser, loading, sites.length]);
+
+  // --- Global Keyboard Shortcuts (Ctrl+K, Space, Escape, Delete) ---
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (!currentUser) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowQuickSearch((prev) => !prev);
+        return;
+      }
+
+      if (
+        editingNode ||
+        editingSite ||
+        editingLink ||
+        editingZone ||
+        showSiteModal ||
+        showNetboxModal ||
+        showUsersModal ||
+        showQuickSearch ||
+        siteToDelete ||
+        remotePeerModal
+      ) {
+        return;
+      }
+
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        setIsSpacePressed(true);
+      }
+      if (e.key === 'Escape') {
+        clearAllSelections();
+        setConnectingState(null);
+      }
+      if (isAdmin && (e.key === 'Backspace' || e.key === 'Delete')) {
+        if (selectedNodeIds.length > 0) {
+          topology.deleteNodes(selectedNodeIds);
+          setSelectedNodeIds([]);
+        }
+        if (selectedZoneIds.length > 0) {
+          topology.deleteZones(selectedZoneIds);
+          setSelectedZoneIds([]);
+        }
+        if (selectedLinkId) {
+          topology.deleteLink(selectedLinkId);
+          setSelectedLinkId(null);
+        }
+      }
+    };
+
+    const handleKeyUp = (e) => {
+      if (e.code === 'Space') {
+        setIsSpacePressed(false);
+        setIsPanning(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [
+    currentUser,
+    isAdmin,
+    selectedNodeIds,
+    selectedZoneIds,
+    selectedLinkId,
+    editingNode,
+    editingSite,
+    editingLink,
+    editingZone,
+    showSiteModal,
+    showNetboxModal,
+    showUsersModal,
+    showQuickSearch,
+    siteToDelete,
+    remotePeerModal,
+    clearAllSelections,
+    topology
+  ]);
+
+  // --- Auth & Loading Screens ---
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-neutral-950 flex items-center justify-center text-neutral-400">
+        <div className="flex flex-col items-center gap-4">
+          <Network className="w-12 h-12 animate-pulse text-blue-500" />
+          <p className="font-medium tracking-wide uppercase text-sm">Verifying Session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <LoginScreen onLogin={login} error={loginError} submitting={loginSubmitting} />;
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-neutral-950 flex items-center justify-center text-neutral-400">
+        <div className="flex flex-col items-center gap-4">
+          <Network className="w-12 h-12 animate-pulse text-blue-500" />
+          <p className="font-medium tracking-wide uppercase text-sm">Loading Network Topologies...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (sites.length === 0) {
+    return (
+      <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center text-neutral-300 p-4">
+        <div className="p-8 bg-neutral-900 rounded-2xl shadow-2xl border border-neutral-800 text-center max-w-md w-full">
+          <Network className="w-16 h-16 text-blue-500 mx-auto mb-6" />
+          <h2 className="text-2xl font-semibold mb-2">Welcome to TopoForge</h2>
+          {isAdmin ? (
+            <>
+              <p className="text-neutral-500 mb-6">
+                Create your first site to start designing network topologies.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  topology.createSite(newSiteName);
+                  setNewSiteName('');
+                }}
+                className="flex flex-col gap-3"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Enter site name (e.g., HQ Data Center)"
+                  value={newSiteName}
+                  onChange={(e) => setNewSiteName(e.target.value)}
+                  className="w-full px-4 py-3 bg-neutral-800 border border-neutral-700 rounded-xl text-white placeholder-neutral-500 focus:outline-none focus:border-blue-500"
+                />
+                <button
+                  type="submit"
+                  className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-medium flex items-center justify-center gap-2"
+                >
+                  <Plus className="w-5 h-5" /> Create Site
+                </button>
+              </form>
+            </>
+          ) : (
+            <p className="text-neutral-400 text-sm mb-6">
+              No sites are available yet. Please ask an Administrator to create or import a topology.
+            </p>
+          )}
+          <button
+            onClick={handleLogout}
+            className="mt-5 inline-flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-300"
+          >
+            <LogOut className="w-3.5 h-3.5" /> Sign Out ({currentUser.username})
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const canvasCursor = !isAdmin
+    ? isPanning
+      ? 'grabbing'
+      : 'grab'
+    : isPanning || isSpacePressed || mode === 'pan'
+    ? isPanning
+      ? 'grabbing'
+      : 'grab'
+    : mode === 'link' || mode === 'port-channel'
+    ? 'crosshair'
+    : 'default';
+
+  return (
+    <div className="flex flex-col h-screen w-full bg-[#1e1e1e] text-neutral-300 font-sans overflow-hidden selection:bg-blue-500/30">
+      <Navbar
+        currentUser={currentUser}
+        isAdmin={isAdmin}
+        isSidebarOpen={isSidebarOpen}
+        onToggleSidebar={() => setIsSidebarOpen((p) => !p)}
+        sites={sites}
+        activeSiteId={activeSiteId}
+        activeSite={activeSite}
+        onSelectSite={(id) => {
+          setActiveSiteId(id);
+          clearAllSelections();
+        }}
+        onOpenCreateSite={() => setShowSiteModal(true)}
+        onEditSite={(site) => setEditingSite({ ...site })}
+        onRequestDeleteSite={(site) => setSiteToDelete(site)}
+        netboxConfig={netboxConfig}
+        netboxSyncing={netboxSyncing}
+        onOpenNetbox={(tab) => {
+          setNetboxInitialTab(tab);
+          setShowNetboxModal(true);
+        }}
+        onSyncNetbox={topology.syncActiveSiteWithNetbox}
+        onCopyDeepLink={handleCopyDeepLink}
+        onOpenQuickSearch={() => setShowQuickSearch(true)}
+        onExportPng={handleExportPng}
+        onExportSvg={handleExportSvg}
+        onExportJson={handleExportJson}
+        onImportJsonFile={(file) => {
+          topology.importSiteFromJson(file).then((created) => {
+            if (created) {
+              clearAllSelections();
+              resetZoom();
+            }
+          });
+        }}
+        zoomScale={zoomScale}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
+        onFitToScreen={handleFitToScreen}
+        onResetZoom={resetZoom}
+        mode={mode}
+        onChangeMode={(nextMode) => {
+          setMode(nextMode);
+          setConnectingState(null);
+        }}
+        onOpenUsers={() => setShowUsersModal(true)}
+        onLogout={handleLogout}
+      />
+
+      <div className="flex flex-1 overflow-hidden relative">
+        {isAdmin && (
+          <Sidebar
+            isOpen={isSidebarOpen}
+            onToggle={() => setIsSidebarOpen((p) => !p)}
+            onDragStart={handleDragStart}
+            onAddRemotePeer={() =>
+              openCreateRemotePeerModal(240 - panOffset.x / zoomScale, 120 - panOffset.y / zoomScale)
+            }
+            onAddZone={() =>
+              topology.addZone(180 - panOffset.x / zoomScale, 140 - panOffset.y / zoomScale)
+            }
+          />
+        )}
+
+        <TopologyCanvas
+          canvasWrapperRef={canvasWrapperRef}
+          zoomScale={zoomScale}
+          panOffset={panOffset}
+          canvasCursor={canvasCursor}
+          isAdmin={isAdmin}
+          mode={mode}
+          isDragging={Boolean(dragState)}
+          zones={activeZones}
+          nodes={activeNodes}
+          links={activeLinks}
+          localZoneRects={localZoneRects}
+          localNodePositions={localNodePositions}
+          selectedZoneIds={selectedZoneIds}
+          selectedNodeIds={selectedNodeIds}
+          selectedLinkId={selectedLinkId}
+          highlightedNodeId={highlightedNodeId}
+          connectingState={connectingState}
+          mousePos={mousePos}
+          selectionBox={selectionBox}
+          onDragOver={handleDragOver}
+          onDrop={handleDrop}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerUp}
+          onZonePointerDown={handleZonePointerDown}
+          onZoneResizePointerDown={handleZoneResizePointerDown}
+          onEditZone={(zone) => {
+            setDragState(null);
+            setEditingZone({ ...zone });
+          }}
+          onDeleteZone={(id) => {
+            topology.deleteZones([id]);
+            setSelectedZoneIds((prev) => prev.filter((zId) => zId !== id));
+          }}
+          onSelectLink={(id) => {
+            setSelectedLinkId(id);
+            setSelectedNodeIds([]);
+            setSelectedZoneIds([]);
+          }}
+          onEditLink={(link) => setEditingLink({ ...link })}
+          onDeleteLink={(id) => {
+            topology.deleteLink(id);
+            if (selectedLinkId === id) setSelectedLinkId(null);
+          }}
+          onNodePointerDown={handleNodePointerDown}
+          onNodePointerUp={handleNodePointerUp}
+          onNodeDoubleClick={(node) => {
+            setDragState(null);
+            if (node.type === 'remote_peer' && isAdmin) {
+              setRemotePeerModal({
+                isNew: false,
+                id: node.id,
+                remoteSiteId: node.remoteSiteId || '',
+                remoteSiteName: node.remoteSiteName || '',
+                remoteSiteSlug: node.remoteSiteSlug || '',
+                remoteNodeId: node.remoteNodeId || '',
+                name: node.name || '',
+                remoteDeviceType: node.remoteDeviceType || 'router',
+                description: node.description || '',
+                url: node.url || ''
+              });
+            } else {
+              setEditingNode({ ...node });
+            }
+          }}
+          onJumpToRemoteSite={handleJumpToRemoteSite}
+          onDeleteNode={(id) => {
+            topology.deleteNodes([id]);
+            setSelectedNodeIds((prev) => prev.filter((nId) => nId !== id));
+          }}
+          onDeleteSelectedGroup={() => {
+            topology.deleteNodes(selectedNodeIds);
+            topology.deleteZones(selectedZoneIds);
+            clearAllSelections();
+          }}
+          onClearSelections={clearAllSelections}
+        />
+      </div>
+
+      {statusMessage && (
+        <div className="fixed top-16 right-6 bg-blue-600 text-white text-xs font-medium px-4 py-2 rounded-lg shadow-xl z-[130]">
+          {statusMessage}
+        </div>
+      )}
+
+      {/* Modals */}
+      <SiteModals
+        showCreate={showSiteModal && isAdmin}
+        newSiteName={newSiteName}
+        setNewSiteName={setNewSiteName}
+        onCreateSite={(e) => {
+          e.preventDefault();
+          topology.createSite(newSiteName);
+          setShowSiteModal(false);
+          setNewSiteName('');
+          clearAllSelections();
+        }}
+        onCloseCreate={() => {
+          setShowSiteModal(false);
+          setNewSiteName('');
+        }}
+        editingSite={isAdmin ? editingSite : null}
+        setEditingSite={setEditingSite}
+        onRenameSite={async (e) => {
+          e.preventDefault();
+          if (editingSite && (await topology.renameSite(editingSite.id, editingSite.name))) {
+            setEditingSite(null);
+          }
+        }}
+        siteToDelete={isAdmin ? siteToDelete : null}
+        onConfirmDeleteSite={async () => {
+          if (siteToDelete) {
+            await topology.deleteSite(siteToDelete.id);
+            setSiteToDelete(null);
+            clearAllSelections();
+          }
+        }}
+        onCancelDeleteSite={() => setSiteToDelete(null)}
+      />
+
+      <NodeModal
+        node={editingNode}
+        isAdmin={isAdmin}
+        onChange={setEditingNode}
+        onSave={async (e) => {
+          e.preventDefault();
+          if (!editingNode) return;
+          await topology.updateNodeDetails(editingNode.id, {
+            name: editingNode.name || '',
+            description: editingNode.description || '',
+            url: editingNode.url || ''
+          });
+          setEditingNode(null);
+        }}
+        onDelete={(id) => {
+          topology.deleteNodes([id]);
+          setSelectedNodeIds((prev) => prev.filter((nId) => nId !== id));
+        }}
+        onJumpToRemoteSite={handleJumpToRemoteSite}
+        onClose={() => setEditingNode(null)}
+      />
+
+      <LinkModal
+        link={editingLink}
+        nodes={activeNodes}
+        isAdmin={isAdmin}
+        onChange={setEditingLink}
+        onSave={async (e) => {
+          e.preventDefault();
+          if (!editingLink) return;
+          await topology.updateLinkDetails(editingLink.id, editingLink);
+          setEditingLink(null);
+        }}
+        onDelete={(id) => {
+          topology.deleteLink(id);
+          if (selectedLinkId === id) setSelectedLinkId(null);
+        }}
+        onClose={() => setEditingLink(null)}
+      />
+
+      {isAdmin && (
+        <ZoneModal
+          zone={editingZone}
+          onChange={setEditingZone}
+          onSave={async (e) => {
+            e.preventDefault();
+            if (!editingZone) return;
+            await topology.updateZoneDetails(editingZone.id, editingZone);
+            setEditingZone(null);
+          }}
+          onDelete={(id) => {
+            topology.deleteZones([id]);
+            setSelectedZoneIds((prev) => prev.filter((zId) => zId !== id));
+          }}
+          onClose={() => setEditingZone(null)}
+        />
+      )}
+
+      {isAdmin && (
+        <RemotePeerModal
+          modalData={remotePeerModal}
+          sites={sites}
+          nodes={nodes}
+          activeSiteId={activeSiteId}
+          activeNodes={activeNodes}
+          onChange={setRemotePeerModal}
+          onSave={async (e) => {
+            e.preventDefault();
+            if (!remotePeerModal) return;
+            const peerId = await topology.saveRemotePeer(remotePeerModal);
+            if (peerId) setSelectedNodeIds([peerId]);
+            setRemotePeerModal(null);
+          }}
+          onDelete={(id) => {
+            topology.deleteNodes([id]);
+            setSelectedNodeIds((prev) => prev.filter((nId) => nId !== id));
+          }}
+          onClose={() => setRemotePeerModal(null)}
+        />
+      )}
+
+      {isAdmin && (
+        <NetboxModal
+          isOpen={showNetboxModal}
+          initialTab={netboxInitialTab}
+          netboxConfig={netboxConfig}
+          setNetboxConfig={setNetboxConfig}
+          sites={sites}
+          onImportedSite={(data) => {
+            topology.applyNetboxImportedSite(data);
+            clearAllSelections();
+            resetZoom();
+          }}
+          onClose={() => setShowNetboxModal(false)}
+        />
+      )}
+
+      {isAdmin && (
+        <UsersModal
+          isOpen={showUsersModal}
+          currentUser={currentUser}
+          setCurrentUser={setCurrentUser}
+          showToast={showToast}
+          onClose={() => setShowUsersModal(false)}
+        />
+      )}
+
+      <QuickSearchModal
+        isOpen={showQuickSearch}
+        sites={sites}
+        nodes={nodes}
+        links={links}
+        zones={zones}
+        onSelectResult={handleQuickSearchSelect}
+        onClose={() => setShowQuickSearch(false)}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,395 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Network,
+  PanelLeft,
+  Plus,
+  Pencil,
+  Trash2,
+  Server as NetboxIcon,
+  RefreshCw,
+  Share2,
+  Download,
+  Upload,
+  ZoomIn,
+  ZoomOut,
+  Maximize,
+  Scan,
+  Search,
+  MousePointer2,
+  Hand,
+  Link as LinkIcon,
+  Users,
+  Shield,
+  Eye,
+  LogOut,
+  ChevronDown,
+  Image as ImageIcon,
+  FileCode2,
+  FileJson
+} from 'lucide-react';
+import { PortChannelToolIcon } from '../icons/DeviceIcons';
+
+export default function Navbar({
+  currentUser,
+  isAdmin,
+  isSidebarOpen,
+  onToggleSidebar,
+  sites,
+  activeSiteId,
+  activeSite,
+  onSelectSite,
+  onOpenCreateSite,
+  onEditSite,
+  onRequestDeleteSite,
+  netboxConfig,
+  netboxSyncing,
+  onOpenNetbox,
+  onSyncNetbox,
+  onCopyDeepLink,
+  onOpenQuickSearch,
+  onExportPng,
+  onExportSvg,
+  onExportJson,
+  onImportJsonFile,
+  zoomScale,
+  onZoomIn,
+  onZoomOut,
+  onFitToScreen,
+  onResetZoom,
+  mode,
+  onChangeMode,
+  onOpenUsers,
+  onLogout
+}) {
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const fileInputRef = useRef(null);
+  const exportMenuRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  return (
+    <header className="h-14 border-b border-neutral-800 bg-[#252526] flex items-center justify-between px-3 shrink-0 z-30 gap-2.5 overflow-x-auto">
+      {/* Left: Sidebar Toggle, Brand & Site Tabs */}
+      <div className="flex items-center gap-2.5 shrink-0">
+        {isAdmin && (
+          <button
+            onClick={onToggleSidebar}
+            className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded-lg transition-colors"
+            title={isSidebarOpen ? 'Collapse Sidebar' : 'Expand Sidebar'}
+          >
+            <PanelLeft className="w-5 h-5" />
+          </button>
+        )}
+
+        <div className="flex items-center gap-2 text-blue-400 font-semibold tracking-wide">
+          <Network className="w-5 h-5" />
+          <span>TOPOFORGE</span>
+        </div>
+
+        <div className="h-5 w-px bg-neutral-700" />
+
+        {/* Sites Selector */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-neutral-500 font-medium uppercase tracking-wider hidden sm:inline">
+            Site:
+          </span>
+          <div className="flex items-center bg-[#1e1e1e] rounded-lg p-1 border border-neutral-800 gap-0.5">
+            {sites.map((site) => (
+              <div key={site.id} className="flex items-center">
+                <button
+                  onClick={() => onSelectSite(site.id)}
+                  className={`px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap ${
+                    activeSiteId === site.id
+                      ? 'bg-blue-600/20 text-blue-400 font-medium'
+                      : 'hover:bg-neutral-800 text-neutral-400'
+                  }`}
+                >
+                  {site.name}
+                </button>
+
+                {isAdmin && (
+                  <button
+                    onClick={() => onEditSite(site)}
+                    className="p-1 text-neutral-500 hover:text-blue-400 rounded"
+                    title="Rename site"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {isAdmin && (
+              <button
+                onClick={onOpenCreateSite}
+                className="px-1.5 py-1 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded-md ml-0.5"
+                title="Add new site"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Right: Search, NetBox, Export/Import, Zoom, Tools & User */}
+      <div className="flex items-center gap-2 shrink-0">
+        {/* Quick Search (Ctrl+K) */}
+        <button
+          onClick={onOpenQuickSearch}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#1e1e1e] hover:bg-neutral-800 border border-neutral-800 rounded-lg text-xs text-neutral-300 transition-colors"
+          title="Quick Search across all sites (Ctrl+K)"
+        >
+          <Search className="w-3.5 h-3.5 text-blue-400" />
+          <span className="hidden md:inline">Search</span>
+          <kbd className="hidden lg:inline px-1.5 py-0.5 text-[10px] font-mono bg-neutral-800 text-neutral-400 rounded border border-neutral-700">
+            Ctrl+K
+          </kbd>
+        </button>
+
+        {/* NetBox & Share Link */}
+        <div className="flex items-center bg-[#1e1e1e] rounded-lg p-1 border border-neutral-800 gap-1">
+          {isAdmin && (
+            <>
+              <button
+                onClick={() => onOpenNetbox('import')}
+                className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-cyan-300 hover:text-white hover:bg-cyan-500/15 rounded-md transition-colors"
+                title="Connect & Import Topologies from NetBox"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    netboxConfig.hasToken ? 'bg-emerald-400' : 'bg-amber-400'
+                  }`}
+                />
+                <NetboxIcon className="w-3.5 h-3.5 text-cyan-400" />
+                <span className="hidden lg:inline">NetBox</span>
+              </button>
+
+              {(activeSite?.netboxSiteSlug || activeSite?.netboxSiteId) && (
+                <button
+                  onClick={onSyncNetbox}
+                  disabled={netboxSyncing}
+                  className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-300 hover:text-white hover:bg-emerald-500/15 rounded-md transition-colors disabled:opacity-50"
+                  title="Re-sync devices, statuses & cables from NetBox"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${netboxSyncing ? 'animate-spin' : ''}`} />
+                  <span className="hidden xl:inline">Sync</span>
+                </button>
+              )}
+            </>
+          )}
+
+          <button
+            onClick={onCopyDeepLink}
+            className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded-md transition-colors"
+            title="Copy direct site URL"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Export Dropdown (PNG / SVG / JSON) + Import JSON */}
+        <div className="flex items-center bg-[#1e1e1e] rounded-lg p-1 border border-neutral-800 gap-1">
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-neutral-300 hover:text-white hover:bg-neutral-800 rounded-md transition-colors"
+              title="Export topology as PNG, SVG, or JSON"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="hidden xl:inline">Export</span>
+              <ChevronDown className="w-3 h-3 text-neutral-500" />
+            </button>
+
+            {exportMenuOpen && (
+              <div className="fixed mt-2 w-48 bg-[#252526] border border-neutral-700 rounded-xl shadow-2xl py-1.5 z-[120]">
+                <button
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportPng();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5"
+                >
+                  <ImageIcon className="w-4 h-4 text-sky-400" />
+                  <span>Export PNG Image (2x)</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportSvg();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5"
+                >
+                  <FileCode2 className="w-4 h-4 text-purple-400" />
+                  <span>Export SVG Vector</span>
+                </button>
+                <div className="my-1 border-t border-neutral-800" />
+                <button
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportJson();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5"
+                >
+                  <FileJson className="w-4 h-4 text-emerald-400" />
+                  <span>Export JSON Backup</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {isAdmin && (
+            <>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-neutral-300 hover:text-white hover:bg-neutral-800 rounded-md transition-colors"
+                title="Import site topology from JSON"
+              >
+                <Upload className="w-3.5 h-3.5 text-blue-400" />
+                <span className="hidden xl:inline">Import</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onImportJsonFile(file);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </>
+          )}
+        </div>
+
+        {/* Zoom & Fit-to-Screen Controls */}
+        <div className="flex items-center bg-[#1e1e1e] rounded-lg p-1 border border-neutral-800">
+          <button onClick={onZoomOut} className="p-1 text-neutral-400 hover:text-white rounded-md" title="Zoom Out">
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+          <span className="text-[11px] font-medium w-9 text-center text-neutral-400">
+            {Math.round(zoomScale * 100)}%
+          </span>
+          <button onClick={onZoomIn} className="p-1 text-neutral-400 hover:text-white rounded-md" title="Zoom In">
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={onFitToScreen}
+            className="p-1 text-blue-400 hover:text-blue-300 hover:bg-blue-500/15 rounded-md ml-0.5 border-l border-neutral-700 pl-1.5"
+            title="Fit Topology to Screen"
+          >
+            <Scan className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={onResetZoom}
+            className="p-1 text-neutral-400 hover:text-white rounded-md"
+            title="Reset Zoom (100%)"
+          >
+            <Maximize className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Interaction Modes (Admin Only) */}
+        {isAdmin && (
+          <div className="flex bg-[#1e1e1e] rounded-lg p-1 border border-neutral-800 gap-0.5">
+            <button
+              onClick={() => onChangeMode('select')}
+              className={`p-1.5 rounded-md ${
+                mode === 'select' ? 'bg-blue-600/20 text-blue-400' : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Select & Drag-Select Box"
+            >
+              <MousePointer2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => onChangeMode('pan')}
+              className={`p-1.5 rounded-md ${
+                mode === 'pan' ? 'bg-blue-600/20 text-blue-400' : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Pan Canvas (Or Space + Drag)"
+            >
+              <Hand className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => onChangeMode('link')}
+              className={`p-1.5 rounded-md ${
+                mode === 'link' ? 'bg-blue-600/20 text-blue-400' : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Draw Standard Link"
+            >
+              <LinkIcon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => onChangeMode('port-channel')}
+              className={`p-1.5 rounded-md ${
+                mode === 'port-channel' ? 'bg-teal-600/25 text-teal-300' : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Draw Port-Channel (LAG)"
+            >
+              <PortChannelToolIcon />
+            </button>
+          </div>
+        )}
+
+        {/* Delete Active Site (Admin Only) */}
+        {isAdmin && activeSite && sites.length > 1 && (
+          <button
+            onClick={() => onRequestDeleteSite(activeSite)}
+            className="p-1.5 text-neutral-500 hover:text-red-400 hover:bg-red-400/10 rounded-md"
+            title="Delete current site"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+
+        <div className="h-5 w-px bg-neutral-700" />
+
+        {/* User Info, Users Manager & Logout */}
+        <div className="flex items-center bg-[#1e1e1e] rounded-lg p-1 border border-neutral-800 gap-1">
+          <div className="flex items-center gap-1.5 px-2 py-0.5">
+            {isAdmin ? (
+              <Shield className="w-3.5 h-3.5 text-blue-400" />
+            ) : (
+              <Eye className="w-3.5 h-3.5 text-amber-400" />
+            )}
+            <span className="text-xs font-medium text-neutral-200">{currentUser.username}</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded uppercase font-semibold ${
+                isAdmin ? 'bg-blue-500/20 text-blue-300' : 'bg-amber-500/20 text-amber-300'
+              }`}
+            >
+              {currentUser.role}
+            </span>
+          </div>
+
+          {isAdmin && (
+            <button
+              onClick={onOpenUsers}
+              className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-neutral-300 hover:text-white hover:bg-neutral-800 rounded-md border-l border-neutral-800 pl-2"
+              title="Manage Users & Access Roles"
+            >
+              <Users className="w-3.5 h-3.5 text-blue-400" />
+              <span>Users</span>
+            </button>
+          )}
+
+          <button
+            onClick={onLogout}
+            className="p-1.5 text-neutral-400 hover:text-red-400 hover:bg-neutral-800 rounded-md transition-colors"
+            title="Sign Out"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

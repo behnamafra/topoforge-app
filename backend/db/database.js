@@ -1,0 +1,101 @@
+const Database = require('better-sqlite3');
+const path = require('path');
+
+// Always resolve database.db in the root of topoforge-backend/
+const db = new Database(path.join(__dirname, '..', 'database.db'));
+
+// Create Core Tables
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sites (
+    id TEXT PRIMARY KEY,
+    name TEXT,
+    createdAt INTEGER,
+    netboxSiteSlug TEXT DEFAULT '',
+    netboxSiteId INTEGER DEFAULT NULL
+  );
+  CREATE TABLE IF NOT EXISTS nodes (
+    id TEXT PRIMARY KEY,
+    siteId TEXT,
+    type TEXT,
+    name TEXT,
+    description TEXT,
+    url TEXT,
+    x REAL,
+    y REAL,
+    netboxDeviceId INTEGER DEFAULT NULL,
+    netboxStatus TEXT DEFAULT '',
+    netboxIp TEXT DEFAULT '',
+    netboxRack TEXT DEFAULT '',
+    netboxModel TEXT DEFAULT '',
+    remoteSiteId TEXT DEFAULT '',
+    remoteSiteName TEXT DEFAULT '',
+    remoteSiteSlug TEXT DEFAULT '',
+    remoteNodeId TEXT DEFAULT '',
+    remoteDeviceType TEXT DEFAULT 'router'
+  );
+  CREATE TABLE IF NOT EXISTS links (
+    id TEXT PRIMARY KEY,
+    siteId TEXT,
+    sourceId TEXT,
+    targetId TEXT,
+    type TEXT DEFAULT 'standard',
+    sourcePort TEXT DEFAULT '',
+    targetPort TEXT DEFAULT '',
+    capacity TEXT DEFAULT '',
+    label TEXT DEFAULT '',
+    netboxCableId INTEGER DEFAULT NULL
+  );
+  CREATE TABLE IF NOT EXISTS zones (
+    id TEXT PRIMARY KEY,
+    siteId TEXT,
+    title TEXT,
+    color TEXT DEFAULT 'blue',
+    borderStyle TEXT DEFAULT 'dashed',
+    x REAL,
+    y REAL,
+    width REAL,
+    height REAL
+  );
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+  );
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    passwordHash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'viewer',
+    createdAt INTEGER
+  );
+`);
+
+// Safe migrations helper for existing SQLite databases & future modules
+const ensureColumn = (table, column, definition) => {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+};
+
+ensureColumn('sites', 'netboxSiteSlug', "TEXT DEFAULT ''");
+ensureColumn('sites', 'netboxSiteId', 'INTEGER DEFAULT NULL');
+
+ensureColumn('nodes', 'netboxDeviceId', 'INTEGER DEFAULT NULL');
+ensureColumn('nodes', 'netboxStatus', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'netboxIp', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'netboxRack', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'netboxModel', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'remoteSiteId', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'remoteSiteName', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'remoteSiteSlug', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'remoteNodeId', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'remoteDeviceType', "TEXT DEFAULT 'router'");
+
+ensureColumn('links', 'type', "TEXT DEFAULT 'standard'");
+ensureColumn('links', 'sourcePort', "TEXT DEFAULT ''");
+ensureColumn('links', 'targetPort', "TEXT DEFAULT ''");
+ensureColumn('links', 'capacity', "TEXT DEFAULT ''");
+ensureColumn('links', 'label', "TEXT DEFAULT ''");
+ensureColumn('links', 'netboxCableId', 'INTEGER DEFAULT NULL');
+
+module.exports = { db, ensureColumn };

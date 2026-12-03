@@ -1,0 +1,208 @@
+import React from 'react';
+import { X, Trash2, Link as LinkIcon } from 'lucide-react';
+import { CAPACITY_PRESETS } from '../../constants/topology';
+import { PortChannelToolIcon } from '../icons/DeviceIcons';
+
+export default function LinkModal({
+  link,
+  nodes,
+  isAdmin,
+  onChange,
+  onSave,
+  onDelete,
+  onClose
+}) {
+  if (!link) return null;
+
+  const srcNode = nodes.find((n) => n.id === link.sourceId);
+  const dstNode = nodes.find((n) => n.id === link.targetId);
+
+  return (
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+      <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-2xl shadow-2xl w-full max-w-md">
+        <div className="flex items-center justify-between mb-1">
+          <h3 className="text-lg font-semibold text-white">
+            {isAdmin ? 'Link Properties' : 'Link Details (Read-Only)'}
+          </h3>
+          <button onClick={onClose} className="text-neutral-400 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <p className="text-xs text-neutral-400 mb-4">
+          {srcNode?.name || 'Source'} ↔ {dstNode?.name || 'Target'}
+        </p>
+
+        {isAdmin ? (
+          <form onSubmit={onSave} className="flex flex-col gap-4">
+            <div>
+              <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                Connection Type
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChange({ ...link, type: 'standard' })}
+                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-medium ${
+                    (link.type || 'standard') === 'standard'
+                      ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <LinkIcon className="w-3.5 h-3.5" /> Standard Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({ ...link, type: 'port-channel', label: link.label || 'Po1' })
+                  }
+                  className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg border text-xs font-medium ${
+                    link.type === 'port-channel'
+                      ? 'bg-teal-600/20 border-teal-500 text-teal-300'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  <PortChannelToolIcon /> Port-Channel
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-neutral-400 mb-1 truncate">
+                  {srcNode?.name || 'Source'} Port
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="e.g., Gi1/0/1"
+                  value={link.sourcePort || ''}
+                  onChange={(e) => onChange({ ...link, sourcePort: e.target.value })}
+                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm font-mono focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-neutral-400 mb-1 truncate">
+                  {dstNode?.name || 'Target'} Port
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g., Eth1/1"
+                  value={link.targetPort || ''}
+                  onChange={(e) => onChange({ ...link, targetPort: e.target.value })}
+                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm font-mono focus:outline-none focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-400 mb-1">
+                Link Capacity / Speed
+              </label>
+              <input
+                type="text"
+                placeholder="e.g., 10G, 40G, 100G"
+                value={link.capacity || ''}
+                onChange={(e) => onChange({ ...link, capacity: e.target.value })}
+                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
+              />
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                {CAPACITY_PRESETS.map((speed) => (
+                  <button
+                    key={speed}
+                    type="button"
+                    onClick={() => onChange({ ...link, capacity: speed })}
+                    className={`px-2 py-0.5 text-[11px] rounded border ${
+                      link.capacity === speed
+                        ? 'bg-blue-600/30 border-blue-500 text-blue-300'
+                        : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    {speed}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-400 mb-1">
+                {link.type === 'port-channel' ? 'Port-Channel ID / Label' : 'Link Label / Note'}
+              </label>
+              <input
+                type="text"
+                placeholder={link.type === 'port-channel' ? 'e.g., Po1' : 'e.g., Trunk, VLAN 10-20'}
+                value={link.label || ''}
+                onChange={(e) => onChange({ ...link, label: e.target.value })}
+                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
+              />
+            </div>
+
+            <div className="flex justify-between items-center mt-2 pt-4 border-t border-neutral-800">
+              <button
+                type="button"
+                onClick={() => {
+                  onDelete(link.id);
+                  onClose();
+                }}
+                className="px-3 py-2 text-sm bg-red-500/10 text-red-500 hover:bg-red-500/20 rounded-lg flex items-center gap-2"
+              >
+                <Trash2 className="w-4 h-4" /> Delete
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 text-sm text-neutral-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium"
+                >
+                  Save Link
+                </button>
+              </div>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-3 text-xs">
+            <div className="p-3.5 rounded-xl bg-neutral-800/60 border border-neutral-800 space-y-2">
+              <div className="flex justify-between">
+                <span className="text-neutral-400">Type</span>
+                <span className="text-teal-300 font-medium uppercase">
+                  {link.type || 'standard'}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-400">{srcNode?.name || 'Source'} Port</span>
+                <span className="text-amber-300 font-mono">{link.sourcePort || '—'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-400">{dstNode?.name || 'Target'} Port</span>
+                <span className="text-amber-300 font-mono">{link.targetPort || '—'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-400">Capacity</span>
+                <span className="text-blue-300 font-semibold">{link.capacity || '—'}</span>
+              </div>
+              {link.label && (
+                <div className="flex justify-between">
+                  <span className="text-neutral-400">Label</span>
+                  <span className="text-white">{link.label}</span>
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end pt-2">
+              <button
+                onClick={onClose}
+                className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-white rounded-lg"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

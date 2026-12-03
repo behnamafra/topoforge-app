@@ -1,0 +1,8 @@
+node_modules/
+dist/
+src_backup_*/
+*.db
+*.db-shm
+*.db-wal
+.env
+*.log

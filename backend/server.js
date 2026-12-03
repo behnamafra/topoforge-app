@@ -1,0 +1,32 @@
+const express = require('express');
+const cors = require('cors');
+
+// 1. Initialize SQLite database & safe schema migrations
+require('./db/database');
+
+// 2. Ensure default admin user exists on fresh installs
+const { seedDefaultAdmin } = require('./middleware/auth');
+seedDefaultAdmin();
+
+// 3. Load modular route handlers & optional modules registry
+const authRoutes = require('./routes/auth.routes');
+const usersRoutes = require('./routes/users.routes');
+const topologyRoutes = require('./routes/topology.routes');
+const netboxRoutes = require('./routes/netbox.routes');
+const { registerModules } = require('./modules');
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '10mb' }));
+
+// 4. Mount core API routes
+app.use('/api/auth', authRoutes);
+app.use('/api/users', usersRoutes);
+app.use('/api/netbox', netboxRoutes);
+app.use('/api', topologyRoutes);
+
+// 5. Register optional plugin modules (Zabbix, Ping Check, Audit Log)
+registerModules(app);
+
+const PORT = process.env.PORT || 3001;
+app.listen(PORT, () => console.log(`TopoForge Backend running on port ${PORT}`));

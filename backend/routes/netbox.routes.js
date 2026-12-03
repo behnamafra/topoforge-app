@@ -1,0 +1,341 @@
+const express = require('express');
+const crypto = require('crypto');
+const { db } = require('../db/database');
+const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { getNetboxConfig, setSetting } = require('../services/settings.service');
+const { netboxRequest, netboxFetchAll, buildTopologyFromNetbox } = require('../services/netbox.service');
+
+const router = express.Router();
+
+// All NetBox management endpoints require Admin privileges
+router.use(requireAuth, requireAdmin);
+
+// GET /api/netbox/config
+router.get('/config', (req, res) => {
+  const { url, token } = getNetboxConfig();
+  res.json({
+    url,
+    hasToken: Boolean(token),
+    maskedToken: token ? `${token.slice(0, 4)}••••••••${token.slice(-4)}` : ''
+  });
+});
+
+// POST /api/netbox/config
+router.post('/config', (req, res) => {
+  const url = (req.body.url || '').trim().replace(/\/+$/, '');
+  const token = (req.body.token || '').trim();
+
+  setSetting('netbox_url', url);
+  if (token) {
+    setSetting('netbox_token', token);
+  }
+
+  const saved = getNetboxConfig();
+  res.json({
+    success: true,
+    url: saved.url,
+    hasToken: Boolean(saved.token),
+    maskedToken: saved.token ? `${saved.token.slice(0, 4)}••••••••${saved.token.slice(-4)}` : ''
+  });
+});
+
+// POST /api/netbox/test
+router.post('/test', async (req, res) => {
+  try {
+    const current = getNetboxConfig();
+    const testUrl = (req.body.url || current.url || '').trim().replace(/\/+$/, '');
+    const testToken = (req.body.token || current.token || '').trim();
+
+    const data = await netboxRequest('/dcim/sites/?limit=1', { url: testUrl, token: testToken });
+    res.json({
+      success: true,
+      siteCount: data.count ?? (Array.isArray(data.results) ? data.results.length : 0)
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/netbox/sites
+router.get('/sites', async (req, res) => {
+  try {
+    const nbSites = await netboxFetchAll('/dcim/sites/');
+    const formatted = nbSites.map(s => ({
+      id: s.id,
+      name: s.name,
+      slug: s.slug,
+      description: s.description || '',
+      deviceCount: s.device_count ?? 0,
+      status: s.status?.value || 'active'
+    }));
+    res.json(formatted);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// POST /api/netbox/import-site
+router.post('/import-site', async (req, res) => {
+  try {
+    const { netboxSiteId, netboxSiteName, netboxSiteSlug } = req.body;
+    if (!netboxSiteId) return res.status(400).json({ error: 'netboxSiteId is required' });
+
+    const { url: baseUrl } = getNetboxConfig();
+    const { extractedNodes, extractedLinks } = await buildTopologyFromNetbox(netboxSiteId, baseUrl);
+
+    const newSiteId = crypto.randomUUID();
+    const newSite = {
+      id: newSiteId,
+      name: netboxSiteName || `NetBox Site ${netboxSiteId}`,
+      createdAt: Date.now(),
+      netboxSiteSlug: netboxSiteSlug || '',
+      netboxSiteId: Number(netboxSiteId)
+    };
+
+    const nbDevToNodeId = {};
+    const createdNodes = extractedNodes.map(n => {
+      const nodeId = crypto.randomUUID();
+      nbDevToNodeId[n.nbDeviceId] = nodeId;
+      return {
+        id: nodeId,
+        siteId: newSiteId,
+        type: n.type,
+        name: n.name,
+        description: n.description,
+        url: n.url,
+        x: n.x,
+        y: n.y,
+        netboxDeviceId: n.nbDeviceId,
+        netboxStatus: n.netboxStatus,
+        netboxIp: n.netboxIp,
+        netboxRack: n.netboxRack,
+        netboxModel: n.netboxModel,
+        remoteSiteId: n.remoteSiteId || '',
+        remoteSiteName: n.remoteSiteName || '',
+        remoteSiteSlug: n.remoteSiteSlug || '',
+        remoteNodeId: n.remoteNodeId || '',
+        remoteDeviceType: n.remoteDeviceType || 'router'
+      };
+    });
+
+    const createdLinks = extractedLinks
+      .filter(l => nbDevToNodeId[l.sourceNbDeviceId] && nbDevToNodeId[l.targetNbDeviceId])
+      .map(l => ({
+        id: crypto.randomUUID(),
+        siteId: newSiteId,
+        sourceId: nbDevToNodeId[l.sourceNbDeviceId],
+        targetId: nbDevToNodeId[l.targetNbDeviceId],
+        type: l.type,
+        sourcePort: l.sourcePort,
+        targetPort: l.targetPort,
+        capacity: l.capacity,
+        label: l.label,
+        netboxCableId: l.netboxCableId
+      }));
+
+    const insertTx = db.transaction(() => {
+      db.prepare('INSERT INTO sites (id, name, createdAt, netboxSiteSlug, netboxSiteId) VALUES (?, ?, ?, ?, ?)').run(
+        newSite.id,
+        newSite.name,
+        newSite.createdAt,
+        newSite.netboxSiteSlug,
+        newSite.netboxSiteId
+      );
+
+      const insertNodeStmt = db.prepare(`
+        INSERT INTO nodes (
+          id, siteId, type, name, description, url, x, y,
+          netboxDeviceId, netboxStatus, netboxIp, netboxRack, netboxModel,
+          remoteSiteId, remoteSiteName, remoteSiteSlug, remoteNodeId, remoteDeviceType
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      createdNodes.forEach(n => {
+        insertNodeStmt.run(
+          n.id, n.siteId, n.type, n.name, n.description, n.url, n.x, n.y,
+          n.netboxDeviceId, n.netboxStatus, n.netboxIp, n.netboxRack, n.netboxModel,
+          n.remoteSiteId, n.remoteSiteName, n.remoteSiteSlug, n.remoteNodeId, n.remoteDeviceType
+        );
+      });
+
+      // Back-link any existing remote_peer nodes in other sites that point to this newly imported site/devices
+      createdNodes.forEach(n => {
+        if (n.type !== 'remote_peer' && n.netboxDeviceId) {
+          db.prepare(`
+            UPDATE nodes
+            SET remoteSiteId = ?, remoteSiteName = ?, remoteNodeId = ?
+            WHERE type = 'remote_peer' AND netboxDeviceId = ?
+          `).run(newSite.id, newSite.name, n.id, n.netboxDeviceId);
+        }
+      });
+
+      const insertLinkStmt = db.prepare(`
+        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      createdLinks.forEach(l => {
+        insertLinkStmt.run(
+          l.id, l.siteId, l.sourceId, l.targetId, l.type,
+          l.sourcePort, l.targetPort, l.capacity, l.label, l.netboxCableId
+        );
+      });
+    });
+
+    insertTx();
+    res.json({ success: true, site: newSite, nodes: createdNodes, links: createdLinks });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// POST /api/netbox/sync-site/:siteId
+// Smart Re-Sync: preserves manual (x, y) coordinates & zones while updating NetBox statuses, metadata, and new devices/cables
+router.post('/sync-site/:siteId', async (req, res) => {
+  try {
+    const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(req.params.siteId);
+    if (!site) return res.status(404).json({ error: 'Site not found' });
+
+    let nbSiteId = site.netboxSiteId;
+    if (!nbSiteId && site.netboxSiteSlug) {
+      const matchingSites = await netboxFetchAll(`/dcim/sites/?slug=${encodeURIComponent(site.netboxSiteSlug)}`);
+      if (matchingSites.length > 0) {
+        nbSiteId = matchingSites[0].id;
+        db.prepare('UPDATE sites SET netboxSiteId = ? WHERE id = ?').run(nbSiteId, site.id);
+      }
+    }
+
+    if (!nbSiteId) {
+      return res.status(400).json({ error: 'This site is not linked to a NetBox site.' });
+    }
+
+    const { url: baseUrl } = getNetboxConfig();
+    const { extractedNodes, extractedLinks } = await buildTopologyFromNetbox(nbSiteId, baseUrl);
+
+    const existingNodes = db.prepare('SELECT * FROM nodes WHERE siteId = ?').all(site.id);
+    const existingByNbId = new Map();
+    existingNodes.forEach(n => {
+      if (n.netboxDeviceId) existingByNbId.set(Number(n.netboxDeviceId), n);
+    });
+
+    const nbDevToNodeId = {};
+    const finalSiteNodes = [];
+    let newNodeOffsetIndex = 0;
+
+    const syncTx = db.transaction(() => {
+      extractedNodes.forEach(nbNode => {
+        const existing = existingByNbId.get(Number(nbNode.nbDeviceId));
+        if (existing) {
+          db.prepare(`
+            UPDATE nodes
+            SET name = ?, description = ?, url = ?, netboxStatus = ?, netboxIp = ?, netboxRack = ?, netboxModel = ?
+            WHERE id = ?
+          `).run(
+            nbNode.name,
+            nbNode.description,
+            nbNode.url,
+            nbNode.netboxStatus,
+            nbNode.netboxIp,
+            nbNode.netboxRack,
+            nbNode.netboxModel,
+            existing.id
+          );
+          nbDevToNodeId[nbNode.nbDeviceId] = existing.id;
+          finalSiteNodes.push({
+            ...existing,
+            name: nbNode.name,
+            description: nbNode.description,
+            url: nbNode.url,
+            netboxStatus: nbNode.netboxStatus,
+            netboxIp: nbNode.netboxIp,
+            netboxRack: nbNode.netboxRack,
+            netboxModel: nbNode.netboxModel
+          });
+        } else {
+          const newId = crypto.randomUUID();
+          const newX = 120 + (newNodeOffsetIndex % 5) * 150;
+          const newY = 620 + Math.floor(newNodeOffsetIndex / 5) * 120;
+          newNodeOffsetIndex += 1;
+
+          const created = {
+            id: newId,
+            siteId: site.id,
+            type: nbNode.type,
+            name: nbNode.name,
+            description: nbNode.description,
+            url: nbNode.url,
+            x: newX,
+            y: newY,
+            netboxDeviceId: nbNode.nbDeviceId,
+            netboxStatus: nbNode.netboxStatus,
+            netboxIp: nbNode.netboxIp,
+            netboxRack: nbNode.netboxRack,
+            netboxModel: nbNode.netboxModel,
+            remoteSiteId: nbNode.remoteSiteId || '',
+            remoteSiteName: nbNode.remoteSiteName || '',
+            remoteSiteSlug: nbNode.remoteSiteSlug || '',
+            remoteNodeId: nbNode.remoteNodeId || '',
+            remoteDeviceType: nbNode.remoteDeviceType || 'router'
+          };
+
+          db.prepare(`
+            INSERT INTO nodes (
+              id, siteId, type, name, description, url, x, y,
+              netboxDeviceId, netboxStatus, netboxIp, netboxRack, netboxModel,
+              remoteSiteId, remoteSiteName, remoteSiteSlug, remoteNodeId, remoteDeviceType
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `).run(
+            created.id, created.siteId, created.type, created.name, created.description, created.url, created.x, created.y,
+            created.netboxDeviceId, created.netboxStatus, created.netboxIp, created.netboxRack, created.netboxModel,
+            created.remoteSiteId, created.remoteSiteName, created.remoteSiteSlug, created.remoteNodeId, created.remoteDeviceType
+          );
+
+          nbDevToNodeId[nbNode.nbDeviceId] = newId;
+          finalSiteNodes.push(created);
+        }
+      });
+
+      // Keep manual nodes that do not belong to NetBox
+      existingNodes.forEach(n => {
+        if (!n.netboxDeviceId) {
+          finalSiteNodes.push(n);
+        }
+      });
+
+      // Replace NetBox-managed links while keeping manual custom links
+      db.prepare('DELETE FROM links WHERE siteId = ? AND netboxCableId IS NOT NULL').run(site.id);
+
+      const insertLinkStmt = db.prepare(`
+        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      extractedLinks.forEach(l => {
+        const srcId = nbDevToNodeId[l.sourceNbDeviceId];
+        const dstId = nbDevToNodeId[l.targetNbDeviceId];
+        if (!srcId || !dstId) return;
+
+        insertLinkStmt.run(
+          crypto.randomUUID(),
+          site.id,
+          srcId,
+          dstId,
+          l.type,
+          l.sourcePort,
+          l.targetPort,
+          l.capacity,
+          l.label,
+          l.netboxCableId || 1
+        );
+      });
+    });
+
+    syncTx();
+    const updatedLinks = db.prepare('SELECT * FROM links WHERE siteId = ?').all(site.id);
+    res.json({ success: true, nodes: finalSiteNodes, links: updatedLinks });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+module.exports = router;
