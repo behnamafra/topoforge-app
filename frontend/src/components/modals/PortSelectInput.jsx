@@ -10,6 +10,7 @@ export default function PortSelectInput({
   value,
   netboxDeviceId,
   autoFocus = false,
+  dropdownAlign = 'left',
   onChangePort,
   onSelectInterfaceMeta
 }) {
@@ -95,6 +96,9 @@ export default function PortSelectInput({
     setFilterText('');
   };
 
+  const dropdownPositionClass =
+    dropdownAlign === 'right' ? 'right-0 min-w-[275px] max-w-[340px]' : 'left-0 min-w-[275px] max-w-[340px]';
+
   return (
     <div ref={containerRef} className="relative">
       <div className="flex items-center justify-between gap-1 mb-1">
@@ -123,6 +127,7 @@ export default function PortSelectInput({
         <input
           type="text"
           autoFocus={autoFocus}
+          title={value || ''}
           placeholder={loading ? 'Loading NetBox ports...' : placeholder}
           value={value || ''}
           onFocus={() => {
@@ -146,8 +151,8 @@ export default function PortSelectInput({
               setFilterText('');
             }
           }}
-          className={`w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm font-mono focus:outline-none focus:border-blue-500 ${
-            hasNetbox ? 'pr-8' : ''
+          className={`w-full px-2.5 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs font-mono focus:outline-none focus:border-blue-500 ${
+            hasNetbox ? 'pr-7' : ''
           }`}
         />
 
@@ -165,7 +170,7 @@ export default function PortSelectInput({
               <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
             ) : (
               <ChevronDown
-                className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180 text-blue-400' : ''}`}
+                className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180 text-blue-400' : ''}`}
               />
             )}
           </button>
@@ -179,18 +184,31 @@ export default function PortSelectInput({
       )}
 
       {hasNetbox && isOpen && (
-        <div className="absolute left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-neutral-900 border border-neutral-700 rounded-xl shadow-2xl z-[120] py-1">
+        <div
+          className={`absolute ${dropdownPositionClass} mt-1 max-h-60 overflow-y-auto bg-neutral-900 border border-neutral-700 rounded-xl shadow-2xl z-[120] py-1`}
+        >
           {filteredInterfaces.length === 0 ? (
-            <div className="px-3 py-2.5 text-xs text-neutral-400 text-center">
+            <div className="px-3 py-2.5 text-[11px] text-neutral-400 text-center">
               {loading ? 'Fetching interfaces...' : 'No matching interfaces (keep typing for custom)'}
             </div>
           ) : (
             filteredInterfaces.map((iface) => {
               const isSelected = value === iface.name;
+              const tooltipText = [
+                iface.name,
+                iface.speedLabel,
+                iface.typeLabel,
+                iface.connectedTo ? `Connected: ${iface.connectedTo}` : '',
+                iface.description
+              ]
+                .filter(Boolean)
+                .join(' • ');
+
               return (
                 <button
                   key={iface.id}
                   type="button"
+                  title={tooltipText}
                   onClick={() => handleSelectItem(iface)}
                   className={`w-full px-2.5 py-1.5 text-left flex flex-col gap-0.5 transition-colors border-b border-neutral-800/60 last:border-b-0 ${
                     isSelected
@@ -198,32 +216,31 @@ export default function PortSelectInput({
                       : 'hover:bg-neutral-800 text-neutral-200'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                           iface.enabled ? 'bg-emerald-400' : 'bg-neutral-500'
                         }`}
-                        title={iface.enabled ? 'Enabled' : 'Disabled'}
                       />
-                      <span className="font-mono text-xs text-amber-300 truncate">
+                      <span className="font-mono text-[11px] leading-tight text-amber-300 break-all">
                         {iface.name}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
                       {iface.isLag && (
-                        <span className="px-1 py-0.2 text-[9px] rounded bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                        <span className="px-1 py-0.2 text-[8.5px] rounded bg-teal-500/20 text-teal-300 border border-teal-500/40">
                           LAG
                         </span>
                       )}
                       {iface.mgmtOnly && (
-                        <span className="px-1 py-0.2 text-[9px] rounded bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                        <span className="px-1 py-0.2 text-[8.5px] rounded bg-purple-500/20 text-purple-300 border border-purple-500/40">
                           MGMT
                         </span>
                       )}
                       {iface.speedLabel && (
-                        <span className="px-1.5 py-0.2 text-[9px] font-semibold rounded bg-blue-500/20 text-blue-300">
+                        <span className="px-1.5 py-0.2 text-[8.5px] font-semibold rounded bg-blue-500/20 text-blue-300">
                           {iface.speedLabel}
                         </span>
                       )}
@@ -231,7 +248,10 @@ export default function PortSelectInput({
                   </div>
 
                   {(iface.connectedTo || iface.description) && (
-                    <div className="flex items-center gap-1 pl-3 text-[10px] text-neutral-400 truncate">
+                    <div
+                      className="flex items-center gap-1 pl-3 text-[10px] text-neutral-400 truncate"
+                      title={iface.connectedTo || iface.description}
+                    >
                       {iface.connectedTo ? (
                         <>
                           <Cable className="w-2.5 h-2.5 text-cyan-400 shrink-0" />

@@ -146,6 +146,7 @@ export default function LinkModal({
                 placeholder="e.g., Eth1/1"
                 value={link.targetPort || ''}
                 netboxDeviceId={dstNode?.netboxDeviceId}
+                dropdownAlign="right"
                 onChangePort={(val) => onChange({ ...link, targetPort: val })}
                 onSelectInterfaceMeta={(iface) => handleInterfaceMeta('target', iface)}
               />
