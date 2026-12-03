@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db/database');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
+const { syncLinkCableToNetbox, deleteLinkCableFromNetbox } = require('../services/netbox.service');
 
 const router = express.Router();
 
@@ -130,7 +131,7 @@ router.get('/links', requireAuth, (req, res) => {
   res.json(db.prepare('SELECT * FROM links').all());
 });
 
-router.post('/links', requireAuth, requireAdmin, (req, res) => {
+router.post('/links', requireAuth, requireAdmin, async (req, res) => {
   const {
     id,
     siteId,
@@ -149,20 +150,71 @@ router.post('/links', requireAuth, requireAdmin, (req, res) => {
     INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle);
-  res.json({ success: true });
+
+  let finalCableId = netboxCableId;
+  let netboxSync = { status: 'skipped' };
+
+  try {
+    const createdLink = db.prepare('SELECT * FROM links WHERE id = ?').get(id);
+    netboxSync = await syncLinkCableToNetbox(createdLink);
+    if (netboxSync.cableId) {
+      finalCableId = netboxSync.cableId;
+      db.prepare('UPDATE links SET netboxCableId = ? WHERE id = ?').run(finalCableId, id);
+    }
+  } catch (err) {
+    netboxSync = { status: 'error', message: err.message };
+  }
+
+  res.json({ success: true, netboxCableId: finalCableId, netboxSync });
 });
 
-router.put('/links/:id', requireAuth, requireAdmin, (req, res) => {
-  const { type = 'standard', sourcePort = '', targetPort = '', capacity = '', label = '', lineStyle = 'straight' } = req.body;
+router.put('/links/:id', requireAuth, requireAdmin, async (req, res) => {
+  const {
+    type = 'standard',
+    sourcePort = '',
+    targetPort = '',
+    capacity = '',
+    label = '',
+    lineStyle = 'straight'
+  } = req.body;
+
   db.prepare(`
     UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?, lineStyle = ? WHERE id = ?
   `).run(type, sourcePort, targetPort, capacity, label, lineStyle, req.params.id);
-  res.json({ success: true });
+
+  const updatedLink = db.prepare('SELECT * FROM links WHERE id = ?').get(req.params.id);
+  let finalCableId = updatedLink?.netboxCableId || null;
+  let netboxSync = { status: 'skipped' };
+
+  if (updatedLink) {
+    try {
+      netboxSync = await syncLinkCableToNetbox(updatedLink);
+      if (netboxSync.cableId) {
+        finalCableId = netboxSync.cableId;
+        db.prepare('UPDATE links SET netboxCableId = ? WHERE id = ?').run(finalCableId, req.params.id);
+      }
+    } catch (err) {
+      netboxSync = { status: 'error', message: err.message };
+    }
+  }
+
+  res.json({ success: true, netboxCableId: finalCableId, netboxSync });
 });
 
-router.delete('/links/:id', requireAuth, requireAdmin, (req, res) => {
+router.delete('/links/:id', requireAuth, requireAdmin, async (req, res) => {
+  const existingLink = db.prepare('SELECT * FROM links WHERE id = ?').get(req.params.id);
   db.prepare('DELETE FROM links WHERE id = ?').run(req.params.id);
-  res.json({ success: true });
+
+  let netboxSync = { status: 'skipped' };
+  if (existingLink?.netboxCableId) {
+    try {
+      netboxSync = await deleteLinkCableFromNetbox(existingLink.netboxCableId);
+    } catch (err) {
+      netboxSync = { status: 'error', message: err.message };
+    }
+  }
+
+  res.json({ success: true, netboxSync });
 });
 
 // --- Zones (Boundary Boxes) ---

@@ -3,8 +3,8 @@ const https = require('https');
 const { db } = require('../db/database');
 const { getNetboxConfig } = require('./settings.service');
 
-// Perform authenticated GET requests against NetBox REST API (supports self-signed SSL certs)
-function netboxRequest(endpoint, overrideConfig = null, redirectCount = 0) {
+// Perform authenticated requests against NetBox REST API (GET, POST, PATCH, DELETE)
+function netboxRequest(endpoint, overrideConfig = null, redirectCount = 0, requestOptions = {}) {
   return new Promise((resolve, reject) => {
     if (redirectCount > 5) {
       return reject(new Error('Too many redirects from NetBox server.'));
@@ -29,30 +29,39 @@ function netboxRequest(endpoint, overrideConfig = null, redirectCount = 0) {
       return reject(new Error(`Invalid NetBox URL: ${targetUrl}`));
     }
 
+    const method = (requestOptions.method || 'GET').toUpperCase();
+    const hasBody = requestOptions.body !== undefined && requestOptions.body !== null;
+    const payload = hasBody
+      ? (typeof requestOptions.body === 'string' ? requestOptions.body : JSON.stringify(requestOptions.body))
+      : null;
+
     const isHttps = parsedUrl.protocol === 'https:';
     const transport = isHttps ? https : http;
+
+    const headers = {
+      Authorization: `Token ${token}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Host: parsedUrl.host
+    };
+    if (payload !== null) {
+      headers['Content-Length'] = Buffer.byteLength(payload);
+    }
 
     const options = {
       hostname: parsedUrl.hostname,
       port: parsedUrl.port || (isHttps ? 443 : 80),
       path: `${parsedUrl.pathname}${parsedUrl.search}`,
-      method: 'GET',
-      headers: {
-        Authorization: `Token ${token}`,
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Host: parsedUrl.host
-      },
-      // Allow self-signed SSL certificates commonly used on internal NetBox servers
+      method,
+      headers,
       ...(isHttps ? { rejectUnauthorized: false } : {})
     };
 
     const req = transport.request(options, (res) => {
-      // Handle HTTP -> HTTPS redirects automatically
       if ([301, 302, 307, 308].includes(res.statusCode) && res.headers.location) {
         const nextLocation = new URL(res.headers.location, targetUrl).toString();
         res.resume();
-        return resolve(netboxRequest(nextLocation, overrideConfig, redirectCount + 1));
+        return resolve(netboxRequest(nextLocation, overrideConfig, redirectCount + 1, requestOptions));
       }
 
       let rawBody = '';
@@ -63,10 +72,28 @@ function netboxRequest(endpoint, overrideConfig = null, redirectCount = 0) {
 
       res.on('end', () => {
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          return reject(
-            new Error(`NetBox API error (${res.statusCode}): ${rawBody.slice(0, 180) || res.statusMessage}`)
-          );
+          let detailMsg = rawBody.slice(0, 220) || res.statusMessage;
+          try {
+            const parsedErr = JSON.parse(rawBody);
+            if (parsedErr.detail) detailMsg = parsedErr.detail;
+            else if (Array.isArray(parsedErr.non_field_errors)) detailMsg = parsedErr.non_field_errors.join(', ');
+            else if (typeof parsedErr === 'object' && parsedErr !== null) {
+              const firstKey = Object.keys(parsedErr)[0];
+              if (firstKey) {
+                const val = Array.isArray(parsedErr[firstKey]) ? parsedErr[firstKey].join(', ') : JSON.stringify(parsedErr[firstKey]);
+                detailMsg = `${firstKey}: ${val}`;
+              }
+            }
+          } catch (_) {}
+          const err = new Error(`NetBox API (${res.statusCode}): ${detailMsg}`);
+          err.statusCode = res.statusCode;
+          return reject(err);
         }
+
+        if (res.statusCode === 204 || !rawBody.trim()) {
+          return resolve(null);
+        }
+
         try {
           resolve(JSON.parse(rawBody));
         } catch (parseErr) {
@@ -83,6 +110,9 @@ function netboxRequest(endpoint, overrideConfig = null, redirectCount = 0) {
       req.destroy(new Error('Connection to NetBox timed out after 12 seconds'));
     });
 
+    if (payload !== null) {
+      req.write(payload);
+    }
     req.end();
   });
 }
@@ -398,11 +428,123 @@ async function buildTopologyFromNetbox(nbSiteId, baseUrl) {
   return { extractedNodes, extractedLinks };
 }
 
+
+// Resolve a NetBox interface object by device ID and interface name
+async function resolveNetboxInterface(nbDeviceId, portName) {
+  const cleanName = (portName || '').trim();
+  if (!nbDeviceId || !cleanName) return null;
+
+  const exact = await netboxRequest(
+    `/dcim/interfaces/?device_id=${nbDeviceId}&name=${encodeURIComponent(cleanName)}`
+  ).catch(() => null);
+  if (exact?.results?.length > 0) {
+    return exact.results[0];
+  }
+
+  const all = await netboxFetchAll(`/dcim/interfaces/?device_id=${nbDeviceId}`);
+  return all.find((i) => (i.name || '').trim().toLowerCase() === cleanName.toLowerCase()) || null;
+}
+
+// Create or update a NetBox cable when a TopoForge link connects two NetBox devices with valid ports
+async function syncLinkCableToNetbox(link) {
+  const cfg = getNetboxConfig();
+  if (!cfg.url || !cfg.token) {
+    return { status: 'skipped', reason: 'netbox_not_configured' };
+  }
+
+  const srcNode = db.prepare('SELECT id, name, netboxDeviceId FROM nodes WHERE id = ?').get(link.sourceId);
+  const dstNode = db.prepare('SELECT id, name, netboxDeviceId FROM nodes WHERE id = ?').get(link.targetId);
+
+  if (!srcNode?.netboxDeviceId || !dstNode?.netboxDeviceId) {
+    return { status: 'skipped', reason: 'not_netbox_devices' };
+  }
+
+  const srcPort = (link.sourcePort || '').split(',')[0].trim();
+  const dstPort = (link.targetPort || '').split(',')[0].trim();
+
+  if (!srcPort || !dstPort) {
+    return { status: 'skipped', reason: 'ports_not_specified' };
+  }
+
+  const [srcIface, dstIface] = await Promise.all([
+    resolveNetboxInterface(srcNode.netboxDeviceId, srcPort),
+    resolveNetboxInterface(dstNode.netboxDeviceId, dstPort)
+  ]);
+
+  if (!srcIface) {
+    throw new Error(`Interface "${srcPort}" was not found on ${srcNode.name} in NetBox`);
+  }
+  if (!dstIface) {
+    throw new Error(`Interface "${dstPort}" was not found on ${dstNode.name} in NetBox`);
+  }
+
+  const cablePayload = {
+    a_terminations: [{ object_type: 'dcim.interface', object_id: srcIface.id }],
+    b_terminations: [{ object_type: 'dcim.interface', object_id: dstIface.id }],
+    status: 'connected',
+    label: (link.label || '').trim()
+  };
+
+  if (link.netboxCableId) {
+    try {
+      const updated = await netboxRequest(`/dcim/cables/${link.netboxCableId}/`, null, 0, {
+        method: 'PATCH',
+        body: cablePayload
+      });
+      return { status: 'updated', cableId: updated?.id || link.netboxCableId };
+    } catch (err) {
+      if (err.statusCode !== 404) {
+        throw err;
+      }
+      // Cable no longer exists in NetBox; fall through and recreate it
+    }
+  }
+
+  // If both interfaces already share the exact same cable in NetBox, attach and update label
+  if (srcIface.cable?.id && srcIface.cable.id === dstIface.cable?.id) {
+    const existingId = srcIface.cable.id;
+    await netboxRequest(`/dcim/cables/${existingId}/`, null, 0, {
+      method: 'PATCH',
+      body: { label: cablePayload.label }
+    }).catch(() => {});
+    return { status: 'linked', cableId: existingId };
+  }
+
+  const created = await netboxRequest('/dcim/cables/', null, 0, {
+    method: 'POST',
+    body: cablePayload
+  });
+
+  return { status: 'created', cableId: created.id };
+}
+
+// Delete a NetBox cable when its corresponding link is deleted in TopoForge
+async function deleteLinkCableFromNetbox(cableId) {
+  if (!cableId) return { status: 'skipped' };
+
+  const cfg = getNetboxConfig();
+  if (!cfg.url || !cfg.token) {
+    return { status: 'skipped', reason: 'netbox_not_configured' };
+  }
+
+  try {
+    await netboxRequest(`/dcim/cables/${cableId}/`, null, 0, { method: 'DELETE' });
+    return { status: 'deleted', cableId };
+  } catch (err) {
+    if (err.statusCode === 404) {
+      return { status: 'already_deleted', cableId };
+    }
+    throw err;
+  }
+}
+
 module.exports = {
   netboxRequest,
   netboxFetchAll,
   mapNetboxDeviceType,
   formatInterfaceSpeed,
   computeLayeredLayout,
-  buildTopologyFromNetbox
+  buildTopologyFromNetbox,
+  syncLinkCableToNetbox,
+  deleteLinkCableFromNetbox
 };

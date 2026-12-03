@@ -1,3 +1,4 @@
+import { clearPortInterfaceCache } from '../components/modals/PortSelectInput';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import { generateId } from '../utils/id';
@@ -231,7 +232,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         body: JSON.stringify(fields)
       }).catch(() => {});
     },
-    [isAdmin]
+    [isAdmin, showToast]
   );
 
   const persistNodePositions = useCallback(
@@ -419,7 +420,12 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       };
 
       setLinks((prev) => [...prev, link]);
-      await apiFetch('/links', { method: 'POST', body: JSON.stringify(link) }).catch(() => {});
+      const res = await apiFetch('/links', { method: 'POST', body: JSON.stringify(link) }).catch(() => null);
+      if (res?.netboxCableId) {
+        link.netboxCableId = res.netboxCableId;
+        setLinks((prev) => prev.map((l) => (l.id === link.id ? { ...l, netboxCableId: res.netboxCableId } : l)));
+        clearPortInterfaceCache();
+      }
       return link;
     },
     [isAdmin, activeSiteId, links, activeLinks, showToast]
@@ -438,12 +444,29 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       };
 
       setLinks((prev) => prev.map((l) => (l.id === linkId ? { ...l, ...clean } : l)));
-      showToast?.('Link properties updated');
 
-      await apiFetch(`/links/${linkId}`, {
+      const res = await apiFetch(`/links/${linkId}`, {
         method: 'PUT',
         body: JSON.stringify(clean)
-      }).catch(() => {});
+      }).catch((err) => ({ error: err.message }));
+
+      if (res?.netboxCableId !== undefined) {
+        setLinks((prev) =>
+          prev.map((l) => (l.id === linkId ? { ...l, netboxCableId: res.netboxCableId } : l))
+        );
+      }
+
+      if (res?.netboxSync?.status === 'created' || res?.netboxSync?.status === 'linked') {
+        clearPortInterfaceCache();
+        showToast?.(`Link saved & synced to NetBox (Cable #${res.netboxSync.cableId})`);
+      } else if (res?.netboxSync?.status === 'updated') {
+        clearPortInterfaceCache();
+        showToast?.(`Link & NetBox Cable #${res.netboxSync.cableId} updated`);
+      } else if (res?.netboxSync?.status === 'error') {
+        showToast?.(`Saved locally, NetBox sync error: ${res.netboxSync.message}`);
+      } else {
+        showToast?.('Link properties updated');
+      }
     },
     [isAdmin, showToast]
   );
@@ -452,7 +475,13 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     async (linkId) => {
       if (!isAdmin) return;
       setLinks((prev) => prev.filter((l) => l.id !== linkId));
-      await apiFetch(`/links/${linkId}`, { method: 'DELETE' }).catch(() => {});
+      const res = await apiFetch(`/links/${linkId}`, { method: 'DELETE' }).catch(() => null);
+      if (res?.netboxSync?.status === 'deleted') {
+        clearPortInterfaceCache();
+        showToast?.(`Link deleted & removed Cable #${res.netboxSync.cableId} from NetBox`);
+      } else if (res?.netboxSync?.status === 'error') {
+        showToast?.(`Deleted locally, NetBox error: ${res.netboxSync.message}`);
+      }
     },
     [isAdmin]
   );

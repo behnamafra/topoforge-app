@@ -4,6 +4,10 @@ import { API_BASE, TOKEN_STORAGE_KEY } from '../../constants/topology';
 
 const interfaceCache = new Map();
 
+export function clearPortInterfaceCache() {
+  interfaceCache.clear();
+}
+
 export default function PortSelectInput({
   label,
   placeholder,

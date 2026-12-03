@@ -48,6 +48,7 @@ export default function LinkModal({
   const srcNode = nodes.find((n) => n.id === link.sourceId);
   const dstNode = nodes.find((n) => n.id === link.targetId);
   const currentLineStyle = link.lineStyle || 'straight';
+  const bothNetbox = Boolean(srcNode?.netboxDeviceId && dstNode?.netboxDeviceId);
 
   const handleInterfaceMeta = (side, iface) => {
     const updates = {
@@ -70,9 +71,22 @@ export default function LinkModal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-xs text-neutral-400 mb-4">
-          {srcNode?.name || 'Source'} ↔ {dstNode?.name || 'Target'}
-        </p>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <p className="text-xs text-neutral-400 truncate">
+            {srcNode?.name || 'Source'} ↔ {dstNode?.name || 'Target'}
+          </p>
+          {bothNetbox && (
+            <span
+              className={`px-2 py-0.5 text-[10px] font-medium rounded-full border shrink-0 ${
+                link.netboxCableId
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                  : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35'
+              }`}
+            >
+              {link.netboxCableId ? `NetBox Cable #${link.netboxCableId}` : 'NetBox Auto-Sync'}
+            </span>
+          )}
+        </div>
 
         {isAdmin ? (
           <form onSubmit={onSave} className="flex flex-col gap-4">
