@@ -29,7 +29,8 @@ import {
   Undo2,
   Redo2,
   Layers,
-  Check
+  Check,
+  Globe2
 } from 'lucide-react';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 
@@ -51,6 +52,7 @@ export default function Navbar({
   onSyncNetbox,
   onCopyDeepLink,
   onOpenQuickSearch,
+  onOpenMultiSiteOverview,
   onExportPng,
   onExportSvg,
   onExportJson,
@@ -154,6 +156,15 @@ export default function Navbar({
               </button>
             )}
           </div>
+
+          <button
+            onClick={onOpenMultiSiteOverview}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#1e1e1e] hover:bg-cyan-500/15 border border-neutral-800 hover:border-cyan-500/45 rounded-lg text-xs font-medium text-cyan-300 hover:text-white transition-colors"
+            title="Multi-Site Topology Overview (Global Inter-Site Map)"
+          >
+            <Globe2 className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="hidden md:inline">Overview</span>
+          </button>
         </div>
       </div>
 

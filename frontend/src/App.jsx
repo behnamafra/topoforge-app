@@ -30,6 +30,7 @@ import NetboxModal from './components/modals/NetboxModal';
 import UsersModal from './components/modals/UsersModal';
 import QuickSearchModal from './components/modals/QuickSearchModal';
 import SiteModals from './components/modals/SiteModals';
+import MultiSiteOverviewModal from './components/modals/MultiSiteOverviewModal';
 
 const LAYER_VISIBILITY_STORAGE_KEY = 'topoforge_layer_visibility';
 const DEFAULT_LAYER_VISIBILITY = {
@@ -198,6 +199,7 @@ export default function App() {
   const [netboxInitialTab, setNetboxInitialTab] = useState('import');
   const [showUsersModal, setShowUsersModal] = useState(false);
   const [showQuickSearch, setShowQuickSearch] = useState(false);
+  const [showMultiSiteOverview, setShowMultiSiteOverview] = useState(false);
 
   const canvasWrapperRef = useRef(null);
   const panStartRef = useRef({ x: 0, y: 0 });
@@ -249,6 +251,7 @@ export default function App() {
     setShowUsersModal(false);
     setShowNetboxModal(false);
     setShowQuickSearch(false);
+    setShowMultiSiteOverview(false);
     setEditingNode(null);
     setEditingLink(null);
     setEditingZone(null);
@@ -1263,6 +1266,7 @@ export default function App() {
         showNetboxModal ||
         showUsersModal ||
         showQuickSearch ||
+        showMultiSiteOverview ||
         siteToDelete ||
         remotePeerModal
       ) {
@@ -1477,6 +1481,7 @@ export default function App() {
         }}
         onCopyDeepLink={handleCopyDeepLink}
         onOpenQuickSearch={() => setShowQuickSearch(true)}
+        onOpenMultiSiteOverview={() => setShowMultiSiteOverview(true)}
         onExportPng={handleExportPng}
         onExportSvg={handleExportSvg}
         onExportJson={handleExportJson}
@@ -1642,6 +1647,31 @@ export default function App() {
       )}
 
       {/* Modals */}
+      <MultiSiteOverviewModal
+        isOpen={showMultiSiteOverview}
+        sites={sites}
+        nodes={nodes}
+        links={links}
+        zones={zones}
+        activeSiteId={activeSiteId}
+        onSelectSite={(siteId) => {
+          setActiveSiteId(siteId);
+          clearAllSelections();
+        }}
+        onJumpToDevice={(siteId, nodeId) => {
+          setActiveSiteId(siteId);
+          clearAllSelections();
+          const targetNode = nodes.find((n) => n.id === nodeId);
+          if (targetNode) {
+            const pos = localNodePositions[targetNode.id] || { x: targetNode.x, y: targetNode.y };
+            focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET, 1.1, siteId);
+            setSelectedNodeIds([targetNode.id]);
+            setHighlightedNodeId(targetNode.id);
+            setTimeout(() => setHighlightedNodeId(null), 2600);
+          }
+        }}
+        onClose={() => setShowMultiSiteOverview(false)}
+      />
       <SiteModals
         showCreate={showSiteModal && isAdmin}
         newSiteName={newSiteName}
