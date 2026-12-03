@@ -1,7 +1,7 @@
 const express = require('express');
 const { db } = require('../db/database');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { syncLinkCableToNetbox, deleteLinkCableFromNetbox } = require('../services/netbox.service');
+const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createOrAttachDeviceInNetbox, updateNetboxDeviceStatus } = require('../services/netbox.service');
 
 const router = express.Router();
 
@@ -45,14 +45,14 @@ router.get('/nodes', requireAuth, (req, res) => {
   res.json(db.prepare('SELECT * FROM nodes').all());
 });
 
-router.post('/nodes', requireAuth, requireAdmin, (req, res) => {
+router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
   const {
     id,
     siteId,
     type,
     name,
-    description,
-    url,
+    description = '',
+    url = '',
     x,
     y,
     netboxDeviceId = null,
@@ -64,7 +64,8 @@ router.post('/nodes', requireAuth, requireAdmin, (req, res) => {
     remoteSiteName = '',
     remoteSiteSlug = '',
     remoteNodeId = '',
-    remoteDeviceType = 'router'
+    remoteDeviceType = 'router',
+    createInNetbox = null
   } = req.body;
 
   db.prepare(`
@@ -79,7 +80,54 @@ router.post('/nodes', requireAuth, requireAdmin, (req, res) => {
     netboxDeviceId, netboxStatus, netboxIp, netboxRack, netboxModel,
     remoteSiteId, remoteSiteName, remoteSiteSlug, remoteNodeId, remoteDeviceType
   );
-  res.json({ success: true });
+
+  let netboxSync = { status: 'skipped' };
+
+  if (createInNetbox && createInNetbox.enabled && type !== 'remote_peer') {
+    try {
+      const nbResult = await createOrAttachDeviceInNetbox({
+        name,
+        netboxSiteId: createInNetbox.netboxSiteId,
+        roleId: createInNetbox.roleId,
+        deviceTypeId: createInNetbox.deviceTypeId,
+        status: createInNetbox.status || 'active',
+        rackId: createInNetbox.rackId || null,
+        comments: description || ''
+      });
+
+      const dev = nbResult.device;
+      const finalUrl = (url || '').trim() || dev.url;
+      const finalDescription = (description || '').trim() || dev.autoDescription;
+
+      db.prepare(`
+        UPDATE nodes
+        SET description = ?, url = ?, netboxDeviceId = ?, netboxStatus = ?, netboxIp = ?, netboxRack = ?, netboxModel = ?
+        WHERE id = ?
+      `).run(
+        finalDescription,
+        finalUrl,
+        dev.netboxDeviceId,
+        dev.netboxStatus,
+        dev.netboxIp,
+        dev.netboxRack,
+        dev.netboxModel,
+        id
+      );
+
+      netboxSync = {
+        status: nbResult.status,
+        deviceId: dev.netboxDeviceId
+      };
+    } catch (err) {
+      netboxSync = {
+        status: 'error',
+        message: err.message
+      };
+    }
+  }
+
+  const savedNode = db.prepare('SELECT * FROM nodes WHERE id = ?').get(id);
+  res.json({ success: true, node: savedNode, netboxSync });
 });
 
 router.put('/nodes/:id', requireAuth, requireAdmin, (req, res) => {

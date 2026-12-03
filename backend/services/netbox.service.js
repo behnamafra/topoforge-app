@@ -538,6 +538,137 @@ async function deleteLinkCableFromNetbox(cableId) {
   }
 }
 
+
+// Create a device in NetBox (or attach to an existing same-named device in that site)
+async function createOrAttachDeviceInNetbox({
+  name,
+  netboxSiteId,
+  roleId,
+  deviceTypeId,
+  status = 'active',
+  rackId = null,
+  comments = ''
+}) {
+  const cfg = getNetboxConfig();
+  const baseUrl = (cfg.url || '').replace(/\/+$/, '');
+  if (!baseUrl || !cfg.token) {
+    throw new Error('NetBox URL and API Token must be configured first.');
+  }
+
+  const cleanName = (name || '').trim();
+  if (!cleanName) throw new Error('Device name is required.');
+  if (!netboxSiteId) throw new Error('NetBox Site is required.');
+  if (!roleId) throw new Error('NetBox Device Role is required.');
+  if (!deviceTypeId) throw new Error('NetBox Device Type is required.');
+
+  const extractDeviceFields = (nbDev) => {
+    const primaryIp =
+      nbDev.primary_ip?.address ||
+      nbDev.primary_ip4?.address ||
+      nbDev.primary_ip6?.address ||
+      '';
+    const rackName = nbDev.rack?.name
+      ? `${nbDev.rack.name}${nbDev.position ? ` (U${nbDev.position})` : ''}`
+      : '';
+    const modelName = nbDev.device_type?.display || nbDev.device_type?.model || '';
+    const statusValue = nbDev.status?.value || status || 'active';
+
+    const descParts = [];
+    if (modelName) descParts.push(`Model: ${modelName}`);
+    if (primaryIp) descParts.push(`IP: ${primaryIp}`);
+    if (rackName) descParts.push(`Rack: ${rackName}`);
+
+    return {
+      netboxDeviceId: nbDev.id,
+      netboxStatus: statusValue,
+      netboxIp: primaryIp,
+      netboxRack: rackName,
+      netboxModel: modelName,
+      url: `${baseUrl}/dcim/devices/${nbDev.id}/`,
+      autoDescription: descParts.join(' | ')
+    };
+  };
+
+  // Smart Attach: check if a device with the same name already exists in this NetBox site
+  const existingSearch = await netboxRequest(
+    `/dcim/devices/?site_id=${Number(netboxSiteId)}&name=${encodeURIComponent(cleanName)}`
+  ).catch(() => null);
+
+  const matchedExisting = Array.isArray(existingSearch?.results)
+    ? existingSearch.results.find(
+        (d) => (d.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+      )
+    : null;
+
+  if (matchedExisting) {
+    return {
+      status: 'attached',
+      device: extractDeviceFields(matchedExisting)
+    };
+  }
+
+  const payload = {
+    name: cleanName,
+    site: Number(netboxSiteId),
+    role: Number(roleId),
+    device_type: Number(deviceTypeId),
+    status: status || 'active'
+  };
+  if (rackId) {
+    payload.rack = Number(rackId);
+  }
+  if (comments && String(comments).trim()) {
+    payload.comments = String(comments).trim();
+  }
+
+  let created;
+  try {
+    created = await netboxRequest('/dcim/devices/', null, 0, {
+      method: 'POST',
+      body: payload
+    });
+  } catch (err) {
+    // Compatibility fallback for NetBox <3.6 where field name was 'device_role'
+    if (err.message && err.message.includes('device_role')) {
+      const legacyPayload = { ...payload, device_role: payload.role };
+      delete legacyPayload.role;
+      created = await netboxRequest('/dcim/devices/', null, 0, {
+        method: 'POST',
+        body: legacyPayload
+      });
+    } else {
+      throw err;
+    }
+  }
+
+  return {
+    status: 'created',
+    device: extractDeviceFields(created)
+  };
+}
+
+// Safely update a NetBox device's lifecycle status (e.g., active, offline, decommissioning) without deleting it
+async function updateNetboxDeviceStatus(netboxDeviceId, status) {
+  if (!netboxDeviceId || !status) {
+    return { status: 'skipped' };
+  }
+
+  const cfg = getNetboxConfig();
+  if (!cfg.url || !cfg.token) {
+    return { status: 'skipped', reason: 'netbox_not_configured' };
+  }
+
+  const updated = await netboxRequest(`/dcim/devices/${Number(netboxDeviceId)}/`, null, 0, {
+    method: 'PATCH',
+    body: { status }
+  });
+
+  return {
+    status: 'updated',
+    netboxStatus: updated?.status?.value || status
+  };
+}
+
 module.exports = {
   netboxRequest,
   netboxFetchAll,
