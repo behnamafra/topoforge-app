@@ -14,6 +14,7 @@ import {
 import { useAuth } from './hooks/useAuth';
 import { useTopology } from './hooks/useTopology';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
+import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
 import LoginScreen from './components/auth/LoginScreen';
 import Navbar from './components/layout/Navbar';
@@ -146,6 +147,14 @@ export default function App() {
   const [highlightedNodeId, setHighlightedNodeId] = useState(null);
   const [selectionBox, setSelectionBox] = useState(null);
   const [dragState, setDragState] = useState(null);
+  const [snapToGrid, setSnapToGrid] = useState(() => {
+    try {
+      return localStorage.getItem('topoforge_snap_grid') === '1';
+    } catch (_) {
+      return false;
+    }
+  });
+  const [alignmentGuides, setAlignmentGuides] = useState([]);
   const [resizingZoneState, setResizingZoneState] = useState(null);
   const [resizingAnnotationState, setResizingAnnotationState] = useState(null);
   const [connectingState, setConnectingState] = useState(null);
@@ -480,7 +489,9 @@ export default function App() {
     const itemType = e.dataTransfer.getData('itemType');
     if (!itemType) return;
 
-    const { x, y } = getScaledCoordinates(e.clientX, e.clientY);
+    const rawDrop = getScaledCoordinates(e.clientX, e.clientY);
+    const x = snapToGrid && !e.altKey ? snapValueToGrid(rawDrop.x, GRID_SIZE) : rawDrop.x;
+    const y = snapToGrid && !e.altKey ? snapValueToGrid(rawDrop.y, GRID_SIZE) : rawDrop.y;
     if (itemType === 'zone_box') {
       topology.addZone(x - 140, y - 95).then((z) => {
         if (z) {
@@ -605,36 +616,107 @@ export default function App() {
     setMousePos(scaledPos);
 
     if (resizingZoneState) {
-      const dx = scaledPos.x - resizingZoneState.startCanvasPos.x;
-      const dy = scaledPos.y - resizingZoneState.startCanvasPos.y;
+      const rawW = resizingZoneState.initialRect.width + (scaledPos.x - resizingZoneState.startCanvasPos.x);
+      const rawH = resizingZoneState.initialRect.height + (scaledPos.y - resizingZoneState.startCanvasPos.y);
+      const nextW = snapToGrid && !e.altKey ? snapValueToGrid(rawW, GRID_SIZE) : rawW;
+      const nextH = snapToGrid && !e.altKey ? snapValueToGrid(rawH, GRID_SIZE) : rawH;
       setLocalZoneRects((prev) => ({
         ...prev,
         [resizingZoneState.id]: {
           ...resizingZoneState.initialRect,
-          width: Math.max(MIN_ZONE_WIDTH, resizingZoneState.initialRect.width + dx),
-          height: Math.max(MIN_ZONE_HEIGHT, resizingZoneState.initialRect.height + dy)
+          width: Math.max(MIN_ZONE_WIDTH, nextW),
+          height: Math.max(MIN_ZONE_HEIGHT, nextH)
         }
       }));
       return;
     }
 
     if (resizingAnnotationState) {
-      const dx = scaledPos.x - resizingAnnotationState.startCanvasPos.x;
-      const dy = scaledPos.y - resizingAnnotationState.startCanvasPos.y;
+      const rawW =
+        resizingAnnotationState.initialRect.width +
+        (scaledPos.x - resizingAnnotationState.startCanvasPos.x);
+      const rawH =
+        resizingAnnotationState.initialRect.height +
+        (scaledPos.y - resizingAnnotationState.startCanvasPos.y);
+      const nextW = snapToGrid && !e.altKey ? snapValueToGrid(rawW, GRID_SIZE) : rawW;
+      const nextH = snapToGrid && !e.altKey ? snapValueToGrid(rawH, GRID_SIZE) : rawH;
       setLocalAnnotationRects((prev) => ({
         ...prev,
         [resizingAnnotationState.id]: {
           ...resizingAnnotationState.initialRect,
-          width: Math.max(MIN_ANNOTATION_WIDTH, resizingAnnotationState.initialRect.width + dx),
-          height: Math.max(MIN_ANNOTATION_HEIGHT, resizingAnnotationState.initialRect.height + dy)
+          width: Math.max(MIN_ANNOTATION_WIDTH, nextW),
+          height: Math.max(MIN_ANNOTATION_HEIGHT, nextH)
         }
       }));
       return;
     }
 
     if (dragState) {
-      const dx = scaledPos.x - dragState.startCanvasPos.x;
-      const dy = scaledPos.y - dragState.startCanvasPos.y;
+      let dx = scaledPos.x - dragState.startCanvasPos.x;
+      let dy = scaledPos.y - dragState.startCanvasPos.y;
+
+      // Compute combined bounding box of all currently dragged items
+      let mMinX = Infinity;
+      let mMinY = Infinity;
+      let mMaxX = -Infinity;
+      let mMaxY = -Infinity;
+
+      Object.values(dragState.initialNodes).forEach((pos) => {
+        mMinX = Math.min(mMinX, pos.x + dx);
+        mMinY = Math.min(mMinY, pos.y + dy);
+        mMaxX = Math.max(mMaxX, pos.x + dx + NODE_SIZE);
+        mMaxY = Math.max(mMaxY, pos.y + dy + NODE_SIZE);
+      });
+
+      Object.values(dragState.initialZones).forEach((r) => {
+        mMinX = Math.min(mMinX, r.x + dx);
+        mMinY = Math.min(mMinY, r.y + dy);
+        mMaxX = Math.max(mMaxX, r.x + dx + r.width);
+        mMaxY = Math.max(mMaxY, r.y + dy + r.height);
+      });
+
+      Object.values(dragState.initialAnnotations || {}).forEach((r) => {
+        mMinX = Math.min(mMinX, r.x + dx);
+        mMinY = Math.min(mMinY, r.y + dy);
+        mMaxX = Math.max(mMaxX, r.x + dx + (r.width || 220));
+        mMaxY = Math.max(mMaxY, r.y + dy + (r.height || 90));
+      });
+
+      if (Number.isFinite(mMinX)) {
+        const referenceBoxes = [];
+        activeNodes.forEach((n) => {
+          if (!dragState.initialNodes[n.id]) {
+            const p = localNodePositions[n.id] || { x: n.x, y: n.y };
+            referenceBoxes.push({ x: p.x, y: p.y, width: NODE_SIZE, height: NODE_SIZE });
+          }
+        });
+        activeZones.forEach((z) => {
+          if (!dragState.initialZones[z.id]) {
+            const r = localZoneRects[z.id] || z;
+            referenceBoxes.push({ x: r.x, y: r.y, width: r.width, height: r.height });
+          }
+        });
+        activeAnnotations.forEach((a) => {
+          if (!dragState.initialAnnotations?.[a.id]) {
+            const r = localAnnotationRects[a.id] || a;
+            referenceBoxes.push({
+              x: r.x,
+              y: r.y,
+              width: r.width || 220,
+              height: r.height || 90
+            });
+          }
+        });
+
+        const snapResult = computeSmartSnap(
+          { x: mMinX, y: mMinY, width: mMaxX - mMinX, height: mMaxY - mMinY },
+          referenceBoxes,
+          { snapToGrid, gridSize: GRID_SIZE, bypassSnap: e.altKey }
+        );
+        dx += snapResult.dxAdjustment;
+        dy += snapResult.dyAdjustment;
+        setAlignmentGuides(snapResult.guides);
+      }
 
       if (Object.keys(dragState.initialNodes).length > 0) {
         setLocalNodePositions((prev) => {
@@ -713,6 +795,7 @@ export default function App() {
         }
       }
       setDragState(null);
+      setAlignmentGuides([]);
     }
 
     if (isAdmin && selectionBox) {
@@ -975,6 +1058,69 @@ export default function App() {
     } catch (_) {}
   };
 
+  const handleToggleSnapToGrid = useCallback(() => {
+    setSnapToGrid((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('topoforge_snap_grid', next ? '1' : '0');
+      } catch (_) {}
+      showToast(next ? 'Snap-to-Grid enabled (24px)' : 'Snap-to-Grid disabled');
+      return next;
+    });
+  }, [showToast]);
+
+  const handleAlignSelected = useCallback(
+    async (action) => {
+      if (!isAdmin) return;
+      const { nodeUpdates, zoneUpdates, annotationUpdates } = computeAlignedUpdates(action, {
+        selectedNodeIds,
+        selectedZoneIds,
+        selectedAnnotationIds,
+        activeNodes,
+        activeZones,
+        activeAnnotations,
+        localNodePositions,
+        localZoneRects,
+        localAnnotationRects
+      });
+
+      const tasks = [];
+      if (Object.keys(nodeUpdates).length > 0) {
+        setLocalNodePositions((prev) => ({ ...prev, ...nodeUpdates }));
+        tasks.push(topology.persistNodePositions(nodeUpdates));
+      }
+      if (Object.keys(zoneUpdates).length > 0) {
+        setLocalZoneRects((prev) => ({ ...prev, ...zoneUpdates }));
+        Object.entries(zoneUpdates).forEach(([id, rect]) => {
+          tasks.push(topology.persistZoneRect(id, rect));
+        });
+      }
+      if (Object.keys(annotationUpdates).length > 0) {
+        setLocalAnnotationRects((prev) => ({ ...prev, ...annotationUpdates }));
+        Object.entries(annotationUpdates).forEach(([id, rect]) => {
+          tasks.push(topology.persistAnnotationRect(id, rect));
+        });
+      }
+
+      if (tasks.length > 0) {
+        await Promise.all(tasks);
+      }
+    },
+    [
+      isAdmin,
+      selectedNodeIds,
+      selectedZoneIds,
+      selectedAnnotationIds,
+      activeNodes,
+      activeZones,
+      activeAnnotations,
+      localNodePositions,
+      localZoneRects,
+      localAnnotationRects,
+      topology
+    ]
+  );
+
   // --- Global Keyboard Shortcuts (Ctrl+K, Space, Escape, Delete) ---
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -1206,6 +1352,8 @@ export default function App() {
           setMode(nextMode);
           setConnectingState(null);
         }}
+        snapToGrid={snapToGrid}
+        onToggleSnapToGrid={handleToggleSnapToGrid}
         onOpenUsers={() => setShowUsersModal(true)}
         onLogout={handleLogout}
       />
@@ -1258,6 +1406,8 @@ export default function App() {
           connectingState={connectingState}
           mousePos={mousePos}
           selectionBox={selectionBox}
+          alignmentGuides={alignmentGuides}
+          snapToGrid={snapToGrid}
           onDragOver={handleDragOver}
           onDrop={handleDrop}
           onPointerDown={handleCanvasPointerDown}
@@ -1319,6 +1469,7 @@ export default function App() {
             topology.deleteNodes([id]);
             setSelectedNodeIds((prev) => prev.filter((nId) => nId !== id));
           }}
+          onAlignSelected={handleAlignSelected}
           onDeleteSelectedGroup={() => {
             topology.deleteNodes(selectedNodeIds);
             topology.deleteZones(selectedZoneIds);

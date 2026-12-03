@@ -28,6 +28,8 @@ export default function TopologyCanvas({
   connectingState,
   mousePos,
   selectionBox,
+  alignmentGuides = [],
+  snapToGrid = false,
   onDragOver,
   onDrop,
   onPointerDown,
@@ -49,6 +51,7 @@ export default function TopologyCanvas({
   onNodeDoubleClick,
   onJumpToRemoteSite,
   onDeleteNode,
+  onAlignSelected,
   onDeleteSelectedGroup,
   onClearSelections
 }) {
@@ -136,6 +139,34 @@ export default function TopologyCanvas({
             onDeleteNode={onDeleteNode}
           />
 
+          {/* Layer 3.5: Smart Alignment Guide Lines */}
+          {isAdmin &&
+            alignmentGuides.map((g, idx) =>
+              g.orientation === 'vertical' ? (
+                <div
+                  key={`vg-${idx}`}
+                  style={{
+                    left: `${g.pos}px`,
+                    top: `${g.from}px`,
+                    height: `${Math.max(20, g.to - g.from)}px`,
+                    zIndex: 75
+                  }}
+                  className="absolute w-0 border-l border-dashed border-cyan-400 pointer-events-none shadow-[0_0_8px_rgba(34,211,238,0.8)]"
+                />
+              ) : (
+                <div
+                  key={`hg-${idx}`}
+                  style={{
+                    left: `${g.from}px`,
+                    top: `${g.pos}px`,
+                    width: `${Math.max(20, g.to - g.from)}px`,
+                    zIndex: 75
+                  }}
+                  className="absolute h-0 border-t border-dashed border-cyan-400 pointer-events-none shadow-[0_0_8px_rgba(34,211,238,0.8)]"
+                />
+              )
+            )}
+
           {/* Layer 4: Marquee Multi-Selection Rectangle */}
           {isAdmin &&
             selectionBox &&
@@ -160,19 +191,137 @@ export default function TopologyCanvas({
         </div>
       </main>
 
-      {/* Multi-Selection Action Bar */}
+      {/* Multi-Selection Alignment & Action Bar */}
       {isAdmin && totalSelectedCount > 1 && (
-        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 bg-neutral-900/95 backdrop-blur border border-blue-500/40 px-4 py-2 rounded-full shadow-2xl flex items-center gap-4 z-40">
-          <span className="text-xs font-medium text-blue-300">
-            {totalSelectedCount} items selected (Drag any to move together)
+        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 bg-neutral-900/95 backdrop-blur-md border border-blue-500/40 px-3.5 py-2 rounded-2xl shadow-2xl flex flex-wrap items-center justify-center gap-2 z-40">
+          <span className="text-xs font-semibold text-blue-300 px-1.5">
+            {totalSelectedCount} selected
           </span>
+
+          <div className="h-4 w-px bg-neutral-700" />
+
+          {/* Horizontal Alignment */}
+          <div className="flex items-center gap-0.5 bg-neutral-800/80 rounded-lg p-0.5 border border-neutral-700/70">
+            <button
+              type="button"
+              onClick={() => onAlignSelected('left')}
+              title="Align Left Edges"
+              className="p-1.5 text-neutral-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+            >
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                <rect x="2" y="2" width="1.5" height="12" rx="0.5" />
+                <rect x="5" y="4" width="8" height="3" rx="1" />
+                <rect x="5" y="9" width="5" height="3" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAlignSelected('center')}
+              title="Align Horizontal Centers"
+              className="p-1.5 text-neutral-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+            >
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                <rect x="7.25" y="2" width="1.5" height="12" rx="0.5" />
+                <rect x="3" y="4" width="10" height="3" rx="1" />
+                <rect x="4.5" y="9" width="7" height="3" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAlignSelected('right')}
+              title="Align Right Edges"
+              className="p-1.5 text-neutral-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+            >
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                <rect x="12.5" y="2" width="1.5" height="12" rx="0.5" />
+                <rect x="3" y="4" width="8" height="3" rx="1" />
+                <rect x="6" y="9" width="5" height="3" rx="1" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Vertical Alignment */}
+          <div className="flex items-center gap-0.5 bg-neutral-800/80 rounded-lg p-0.5 border border-neutral-700/70">
+            <button
+              type="button"
+              onClick={() => onAlignSelected('top')}
+              title="Align Top Edges"
+              className="p-1.5 text-neutral-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+            >
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                <rect x="2" y="2" width="12" height="1.5" rx="0.5" />
+                <rect x="4" y="5" width="3" height="8" rx="1" />
+                <rect x="9" y="5" width="3" height="5" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAlignSelected('middle')}
+              title="Align Vertical Centers"
+              className="p-1.5 text-neutral-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+            >
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                <rect x="2" y="7.25" width="12" height="1.5" rx="0.5" />
+                <rect x="4" y="3" width="3" height="10" rx="1" />
+                <rect x="9" y="4.5" width="3" height="7" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAlignSelected('bottom')}
+              title="Align Bottom Edges"
+              className="p-1.5 text-neutral-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+            >
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                <rect x="2" y="12.5" width="12" height="1.5" rx="0.5" />
+                <rect x="4" y="3" width="3" height="8" rx="1" />
+                <rect x="9" y="6" width="3" height="5" rx="1" />
+              </svg>
+            </button>
+          </div>
+
+          {/* Even Spacing Distribution (3+ items) */}
+          {totalSelectedCount >= 3 && (
+            <div className="flex items-center gap-0.5 bg-neutral-800/80 rounded-lg p-0.5 border border-neutral-700/70">
+              <button
+                type="button"
+                onClick={() => onAlignSelected('distribute-h')}
+                title="Distribute Horizontally (Equal Spacing)"
+                className="p-1.5 text-cyan-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+              >
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                  <rect x="2" y="2.5" width="1.4" height="11" rx="0.5" />
+                  <rect x="12.6" y="2.5" width="1.4" height="11" rx="0.5" />
+                  <rect x="6.5" y="4.5" width="3" height="7" rx="1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={() => onAlignSelected('distribute-v')}
+                title="Distribute Vertically (Equal Spacing)"
+                className="p-1.5 text-cyan-300 hover:text-white hover:bg-neutral-700 rounded-md transition-colors"
+              >
+                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="currentColor">
+                  <rect x="2.5" y="2" width="11" height="1.4" rx="0.5" />
+                  <rect x="2.5" y="12.6" width="11" height="1.4" rx="0.5" />
+                  <rect x="4.5" y="6.5" width="7" height="3" rx="1" />
+                </svg>
+              </button>
+            </div>
+          )}
+
+          <div className="h-4 w-px bg-neutral-700" />
+
           <button
             onClick={onDeleteSelectedGroup}
-            className="flex items-center gap-1.5 px-3 py-1 bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-medium rounded-full transition-colors"
+            className="flex items-center gap-1.5 px-2.5 py-1 bg-red-500/15 hover:bg-red-500/25 text-red-400 text-xs font-medium rounded-lg transition-colors"
           >
-            <Trash2 className="w-3.5 h-3.5" /> Delete All
+            <Trash2 className="w-3.5 h-3.5" /> Delete
           </button>
-          <button onClick={onClearSelections} className="text-xs text-neutral-400 hover:text-white">
+          <button
+            onClick={onClearSelections}
+            className="text-xs text-neutral-400 hover:text-white px-1.5"
+          >
             Clear
           </button>
         </div>
@@ -197,7 +346,7 @@ export default function TopologyCanvas({
           </div>
         ) : (
           <div className="bg-neutral-900/85 backdrop-blur text-neutral-400 text-xs px-4 py-2 rounded-full border border-neutral-800 shadow-lg">
-            Drag on canvas to multi-select • Double-click node/link/zone to edit • Ctrl+K to search
+            {snapToGrid ? 'Snap-to-Grid ON (Hold Alt to free-move) • ' : ''}Drag on canvas to multi-select • Double-click to edit
           </div>
         )}
       </div>

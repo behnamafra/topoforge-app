@@ -58,6 +58,8 @@ export default function Navbar({
   onResetZoom,
   mode,
   onChangeMode,
+  snapToGrid,
+  onToggleSnapToGrid,
   onOpenUsers,
   onLogout
 }) {
@@ -335,6 +337,21 @@ export default function Navbar({
               title="Draw Port-Channel (LAG)"
             >
               <PortChannelToolIcon />
+            </button>
+            <div className="w-px bg-neutral-800 my-0.5 mx-0.5" />
+            <button
+              onClick={onToggleSnapToGrid}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+                snapToGrid
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+              title="Snap to Grid (24px) — Hold Alt while dragging to bypass temporarily"
+            >
+              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+                <path d="M2 5.5h12M2 10.5h12M5.5 2v12M10.5 2v12" />
+              </svg>
+              <span className="hidden xl:inline">Grid</span>
             </button>
           </div>
         )}
