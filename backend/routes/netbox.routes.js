@@ -72,12 +72,12 @@ router.get('/devices/:deviceId/interfaces', async (req, res) => {
         if (iface.speed >= 1000) return `${Math.round(iface.speed / 1000)}M`;
       }
       const tv = (iface.type?.value || '').toLowerCase();
-      if (tv.includes('100gbase')) return '100G`;
-      if (tv.includes('40gbase')) return '40G`;
-      if (tv.includes('25gbase')) return '25G`;
-      if (tv.includes('10gbase')) return '10G`;
-      if (tv.includes('1000base')) return '1G`;
-      if (tv.includes('100base')) return '100M`;
+      if (tv.includes('100gbase')) return '100G';
+      if (tv.includes('40gbase')) return '40G';
+      if (tv.includes('25gbase')) return '25G';
+      if (tv.includes('10gbase')) return '10G';
+      if (tv.includes('1000base')) return '1G';
+      if (tv.includes('100base')) return '100M';
       return '';
     };
 
