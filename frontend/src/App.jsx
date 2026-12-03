@@ -189,6 +189,27 @@ export default function App() {
     });
   }, [activeNodes, activeZones, localNodePositions, localZoneRects]);
 
+  // --- Auto Fit-to-Screen when switching site tabs or on initial load ---
+  const skipNextAutoFitRef = useRef(false);
+  const lastFittedSiteIdRef = useRef(null);
+
+  useEffect(() => {
+    if (loading || !activeSiteId || !canvasWrapperRef.current) return;
+    if (lastFittedSiteIdRef.current === activeSiteId) return;
+
+    lastFittedSiteIdRef.current = activeSiteId;
+
+    if (skipNextAutoFitRef.current) {
+      skipNextAutoFitRef.current = false;
+      return;
+    }
+
+    const rafId = requestAnimationFrame(() => {
+      handleFitToScreen();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [loading, activeSiteId, handleFitToScreen]);
+
   // --- Focus / Jump Helpers ---
   const focusOnPoint = useCallback(
     (x, y, targetZoom = Math.max(zoomScale, 1)) => {
@@ -236,6 +257,7 @@ export default function App() {
       );
 
       if (targetDevice) {
+        skipNextAutoFitRef.current = true;
         const pos = localNodePositions[targetDevice.id] || {
           x: targetDevice.x,
           y: targetDevice.y
@@ -256,6 +278,9 @@ export default function App() {
   const handleQuickSearchSelect = useCallback(
     (res) => {
       if (res.siteId && res.siteId !== activeSiteId) {
+        if (res.kind !== 'site') {
+          skipNextAutoFitRef.current = true;
+        }
         setActiveSiteId(res.siteId);
       }
       clearAllSelections();
@@ -949,7 +974,6 @@ export default function App() {
           topology.importSiteFromJson(file).then((created) => {
             if (created) {
               clearAllSelections();
-              resetZoom();
             }
           });
         }}
@@ -1194,7 +1218,6 @@ export default function App() {
           onImportedSite={(data) => {
             topology.applyNetboxImportedSite(data);
             clearAllSelections();
-            resetZoom();
           }}
           onClose={() => setShowNetboxModal(false)}
         />
