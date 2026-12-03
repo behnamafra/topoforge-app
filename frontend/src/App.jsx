@@ -986,11 +986,17 @@ export default function App() {
         return;
       }
 
+      const activeTag = (e.target?.tagName || '').toUpperCase();
       if (
+        activeTag === 'INPUT' ||
+        activeTag === 'TEXTAREA' ||
+        activeTag === 'SELECT' ||
+        e.target?.isContentEditable ||
         editingNode ||
         editingSite ||
         editingLink ||
         editingZone ||
+        editingAnnotation ||
         showSiteModal ||
         showNetboxModal ||
         showUsersModal ||
@@ -1047,11 +1053,13 @@ export default function App() {
     isAdmin,
     selectedNodeIds,
     selectedZoneIds,
+    selectedAnnotationIds,
     selectedLinkId,
     editingNode,
     editingSite,
     editingLink,
     editingZone,
+    editingAnnotation,
     showSiteModal,
     showNetboxModal,
     showUsersModal,
