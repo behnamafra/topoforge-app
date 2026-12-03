@@ -56,6 +56,62 @@ router.post('/test', async (req, res) => {
   }
 });
 
+// GET /api/netbox/devices/:deviceId/interfaces
+router.get('/devices/:deviceId/interfaces', async (req, res) => {
+  try {
+    const deviceId = parseInt(req.params.deviceId, 10);
+    if (!Number.isFinite(deviceId) || deviceId <= 0) {
+      return res.status(400).json({ error: 'Invalid NetBox device ID' });
+    }
+
+    const rawInterfaces = await netboxFetchAll(`/dcim/interfaces/?device_id=${deviceId}`);
+
+    const formatSpeed = (iface) => {
+      if (typeof iface.speed === 'number' && iface.speed > 0) {
+        if (iface.speed >= 1000000) return `${Math.round(iface.speed / 1000000)}G`;
+        if (iface.speed >= 1000) return `${Math.round(iface.speed / 1000)}M`;
+      }
+      const tv = (iface.type?.value || '').toLowerCase();
+      if (tv.includes('100gbase')) return '100G`;
+      if (tv.includes('40gbase')) return '40G`;
+      if (tv.includes('25gbase')) return '25G`;
+      if (tv.includes('10gbase')) return '10G`;
+      if (tv.includes('1000base')) return '1G`;
+      if (tv.includes('100base')) return '100M`;
+      return '';
+    };
+
+    const interfaces = rawInterfaces
+      .map((iface) => {
+        let connectedTo = '';
+        if (Array.isArray(iface.connected_endpoints) && iface.connected_endpoints.length > 0) {
+          const ep = iface.connected_endpoints[0];
+          const devPrefix = ep.device?.name ? `${ep.device.name}:` : '';
+          connectedTo = `${devPrefix}${ep.name || ''}`;
+        }
+
+        return {
+          id: iface.id,
+          name: iface.name,
+          label: iface.label || '',
+          description: iface.description || '',
+          enabled: iface.enabled !== false,
+          mgmtOnly: Boolean(iface.mgmt_only),
+          isLag: iface.type?.value === 'lag',
+          typeLabel: iface.type?.label || '',
+          speedLabel: formatSpeed(iface),
+          hasCable: Boolean(iface.cable),
+          connectedTo
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+
+    res.json({ interfaces });
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to load NetBox interfaces' });
+  }
+});
+
 // GET /api/netbox/sites
 router.get('/sites', async (req, res) => {
   try {

@@ -2,6 +2,7 @@ import React from 'react';
 import { X, Trash2, Link as LinkIcon } from 'lucide-react';
 import { CAPACITY_PRESETS } from '../../constants/topology';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
+import PortSelectInput from './PortSelectInput';
 
 const LINE_STYLE_OPTIONS = [
   {
@@ -47,6 +48,16 @@ export default function LinkModal({
   const srcNode = nodes.find((n) => n.id === link.sourceId);
   const dstNode = nodes.find((n) => n.id === link.targetId);
   const currentLineStyle = link.lineStyle || 'straight';
+
+  const handleInterfaceMeta = (side, iface) => {
+    const updates = {
+      [side === 'source' ? 'sourcePort' : 'targetPort']: iface.name
+    };
+    if (!link.capacity && iface.speedLabel) {
+      updates.capacity = iface.speedLabel;
+    }
+    onChange({ ...link, ...updates });
+  };
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
@@ -121,31 +132,23 @@ export default function LinkModal({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-neutral-400 mb-1 truncate">
-                  {srcNode?.name || 'Source'} Port
-                </label>
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="e.g., Gi1/0/1"
-                  value={link.sourcePort || ''}
-                  onChange={(e) => onChange({ ...link, sourcePort: e.target.value })}
-                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm font-mono focus:outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-neutral-400 mb-1 truncate">
-                  {dstNode?.name || 'Target'} Port
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g., Eth1/1"
-                  value={link.targetPort || ''}
-                  onChange={(e) => onChange({ ...link, targetPort: e.target.value })}
-                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm font-mono focus:outline-none focus:border-blue-500"
-                />
-              </div>
+              <PortSelectInput
+                label={`${srcNode?.name || 'Source'} Port`}
+                placeholder="e.g., Gi1/0/1"
+                value={link.sourcePort || ''}
+                netboxDeviceId={srcNode?.netboxDeviceId}
+                autoFocus={!srcNode?.netboxDeviceId}
+                onChangePort={(val) => onChange({ ...link, sourcePort: val })}
+                onSelectInterfaceMeta={(iface) => handleInterfaceMeta('source', iface)}
+              />
+              <PortSelectInput
+                label={`${dstNode?.name || 'Target'} Port`}
+                placeholder="e.g., Eth1/1"
+                value={link.targetPort || ''}
+                netboxDeviceId={dstNode?.netboxDeviceId}
+                onChangePort={(val) => onChange({ ...link, targetPort: val })}
+                onSelectInterfaceMeta={(iface) => handleInterfaceMeta('target', iface)}
+              />
             </div>
 
             <div>
