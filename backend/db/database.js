@@ -5,6 +5,9 @@ const path = require('path');
 const db = new Database(path.join(__dirname, '..', 'database.db'));
 
 // Create Core Tables
+db.pragma('journal_mode = WAL');
+db.pragma('synchronous = NORMAL');
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS sites (
     id TEXT PRIMARY KEY,

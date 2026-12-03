@@ -669,6 +669,80 @@ async function updateNetboxDeviceStatus(netboxDeviceId, status) {
   };
 }
 
+
+// Cached NetBox DCIM metadata (sites, device roles, device types, racks) for device creation
+let netboxMetadataCache = {
+  expiresAt: 0,
+  data: null
+};
+
+function clearNetboxMetadataCache() {
+  netboxMetadataCache = { expiresAt: 0, data: null };
+}
+
+async function fetchNetboxDeviceMetadata(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && netboxMetadataCache.data && netboxMetadataCache.expiresAt > now) {
+    return { ...netboxMetadataCache.data, cached: true };
+  }
+
+  const [rawSites, rawRoles, rawDeviceTypes, rawRacks] = await Promise.all([
+    netboxFetchAll('/dcim/sites/'),
+    netboxFetchAll('/dcim/device-roles/'),
+    netboxFetchAll('/dcim/device-types/'),
+    netboxFetchAll('/dcim/racks/').catch(() => [])
+  ]);
+
+  const sites = rawSites
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      slug: s.slug || ''
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const roles = rawRoles
+    .map((r) => ({
+      id: r.id,
+      name: r.name,
+      slug: r.slug || '',
+      color: r.color || ''
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const deviceTypes = rawDeviceTypes
+    .map((dt) => {
+      const mfg = dt.manufacturer?.name || '';
+      const display = dt.display || (mfg ? `${mfg} ${dt.model}` : dt.model);
+      return {
+        id: dt.id,
+        model: dt.model,
+        slug: dt.slug || '',
+        manufacturer: mfg,
+        display
+      };
+    })
+    .sort((a, b) => a.display.localeCompare(b.display));
+
+  const racks = rawRacks
+    .map((rk) => ({
+      id: rk.id,
+      name: rk.name,
+      siteId: rk.site?.id || null,
+      siteName: rk.site?.name || '',
+      display: rk.site?.name ? `${rk.name} (${rk.site.name})` : rk.name
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const data = { sites, roles, deviceTypes, racks };
+  netboxMetadataCache = {
+    data,
+    expiresAt: now + 5 * 60 * 1000
+  };
+
+  return { ...data, cached: false };
+}
+
 module.exports = {
   netboxRequest,
   netboxFetchAll,
@@ -677,5 +751,9 @@ module.exports = {
   computeLayeredLayout,
   buildTopologyFromNetbox,
   syncLinkCableToNetbox,
-  deleteLinkCableFromNetbox
+  deleteLinkCableFromNetbox,
+  fetchNetboxDeviceMetadata,
+  clearNetboxMetadataCache,
+  createOrAttachDeviceInNetbox,
+  updateNetboxDeviceStatus
 };

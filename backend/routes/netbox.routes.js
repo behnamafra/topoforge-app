@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const { db } = require('../db/database');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { getNetboxConfig, setSetting } = require('../services/settings.service');
-const { netboxRequest, netboxFetchAll, buildTopologyFromNetbox } = require('../services/netbox.service');
+const { netboxRequest, netboxFetchAll, buildTopologyFromNetbox, fetchNetboxDeviceMetadata, clearNetboxMetadataCache } = require('../services/netbox.service');
 
 const router = express.Router();
 
@@ -30,6 +30,7 @@ router.post('/config', (req, res) => {
     setSetting('netbox_token', token);
   }
 
+  clearNetboxMetadataCache();
   const saved = getNetboxConfig();
   res.json({
     success: true,
@@ -109,6 +110,17 @@ router.get('/devices/:deviceId/interfaces', async (req, res) => {
     res.json({ interfaces });
   } catch (err) {
     res.status(400).json({ error: err.message || 'Failed to load NetBox interfaces' });
+  }
+});
+
+// GET /api/netbox/metadata
+router.get('/metadata', async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const metadata = await fetchNetboxDeviceMetadata(forceRefresh);
+    res.json(metadata);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to load NetBox metadata' });
   }
 });
 
