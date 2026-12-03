@@ -67,6 +67,7 @@ export default function TopologyCanvas({
   onResetZoom,
   onChangeMode,
   onToggleSnapToGrid,
+  onAutoLayout,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -360,6 +361,7 @@ export default function TopologyCanvas({
         onChangeMode={onChangeMode}
         snapToGrid={snapToGrid}
         onToggleSnapToGrid={onToggleSnapToGrid}
+        onAutoLayout={onAutoLayout}
         canUndo={canUndo}
         canRedo={canRedo}
         onUndo={onUndo}

@@ -14,6 +14,7 @@ import {
 import { useAuth } from './hooks/useAuth';
 import { useTopology } from './hooks/useTopology';
 import { useUndoRedo } from './hooks/useUndoRedo';
+import { computeHierarchicalLayout } from './utils/autoLayout';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
@@ -1174,6 +1175,54 @@ export default function App() {
     } catch (_) {}
   }, []);
 
+  const handleAutoLayout = useCallback(
+    async (algorithm = 'hierarchical') => {
+      if (!isAdmin || activeNodes.length === 0) return;
+
+      const useSelection = selectedNodeIds.length >= 2;
+      const targetNodes = useSelection
+        ? activeNodes.filter((n) => selectedNodeIds.includes(n.id))
+        : activeNodes;
+
+      if (targetNodes.length === 0) return;
+
+      const nextPositions = computeHierarchicalLayout(
+        targetNodes,
+        activeLinks,
+        localNodePositions,
+        { anchorToSelection: useSelection }
+      );
+
+      const movedCount = Object.keys(nextPositions).length;
+      if (movedCount === 0) {
+        showToast('Topology is already aligned to Hierarchical (Spine-Leaf) layout');
+        return;
+      }
+
+      await runWithUndo('Auto-Layout (Spine-Leaf)', async () => {
+        setLocalNodePositions((prev) => ({ ...prev, ...nextPositions }));
+        await topology.persistNodePositions(nextPositions);
+      });
+
+      showToast(
+        `Applied Hierarchical (Spine-Leaf) layout to ${movedCount} ${
+          movedCount === 1 ? 'device' : 'devices'
+        }`
+      );
+    },
+    [
+      isAdmin,
+      activeNodes,
+      selectedNodeIds,
+      activeLinks,
+      localNodePositions,
+      setLocalNodePositions,
+      runWithUndo,
+      topology,
+      showToast
+    ]
+  );
+
   const handleToggleSnapToGrid = useCallback(() => {
     setSnapToGrid((prev) => {
       const next = !prev;
@@ -1645,6 +1694,7 @@ export default function App() {
             setConnectingState(null);
           }}
           onToggleSnapToGrid={handleToggleSnapToGrid}
+          onAutoLayout={handleAutoLayout}
           canUndo={undoRedo.canUndo}
           canRedo={undoRedo.canRedo}
           onUndo={undoRedo.undo}

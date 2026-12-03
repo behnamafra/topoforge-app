@@ -10,7 +10,10 @@ import {
   Redo2,
   Layers,
   Check,
-  ChevronUp
+  ChevronUp,
+  ChevronDown,
+  GitFork,
+  Workflow
 } from 'lucide-react';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 
@@ -20,6 +23,7 @@ export default function FloatingCanvasControls({
   onChangeMode,
   snapToGrid,
   onToggleSnapToGrid,
+  onAutoLayout,
   canUndo,
   canRedo,
   onUndo,
@@ -40,12 +44,17 @@ export default function FloatingCanvasControls({
   onResetLayers
 }) {
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
+  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const layersMenuRef = useRef(null);
+  const layoutMenuRef = useRef(null);
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
       if (layersMenuRef.current && !layersMenuRef.current.contains(e.target)) {
         setLayersMenuOpen(false);
+      }
+      if (layoutMenuRef.current && !layoutMenuRef.current.contains(e.target)) {
+        setLayoutMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
@@ -152,6 +161,53 @@ export default function FloatingCanvasControls({
             <span className="hidden sm:inline">Grid</span>
           </button>
 
+          {/* Auto-Layout Dropdown */}
+          <div className="relative" ref={layoutMenuRef}>
+            <button
+              type="button"
+              onClick={() => setLayoutMenuOpen((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors ${
+                layoutMenuOpen
+                  ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40'
+                  : 'text-neutral-300 hover:text-white hover:bg-neutral-800'
+              }`}
+              title="Auto-arrange topology layout"
+            >
+              <Workflow className="w-3.5 h-3.5 text-purple-400" />
+              <span className="hidden lg:inline">Layout</span>
+              <ChevronDown className="w-3 h-3 text-neutral-500" />
+            </button>
+
+            {layoutMenuOpen && (
+              <div className="absolute top-full left-0 mt-2 w-64 bg-[#252526] border border-neutral-700 rounded-xl shadow-2xl py-1.5 z-[120]">
+                <div className="px-3.5 py-1 border-b border-neutral-800">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                    Auto-Layout Algorithms
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutMenuOpen(false);
+                    onAutoLayout?.('hierarchical');
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-neutral-800 flex items-start gap-2.5 transition-colors"
+                >
+                  <GitFork className="w-4 h-4 text-purple-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-xs font-medium text-neutral-100">
+                      Hierarchical (Spine-Leaf)
+                    </div>
+                    <div className="text-[11px] text-neutral-400 leading-snug mt-0.5">
+                      Top-down tiers: WAN → Router/FW → L3 → L2 → Servers
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+
           <div className="h-5 w-px bg-neutral-700/80 mx-0.5" />
 
           <button
@@ -176,7 +232,7 @@ export default function FloatingCanvasControls({
         </div>
       )}
 
-      {/* Bottom-Left Floating Viewport (Zoom) & Layer Visibility Dock */}
+      {/* Bottom-Center Floating Viewport (Zoom) & Layer Visibility Dock */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
         className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center bg-neutral-900/90 backdrop-blur-md border border-neutral-800 rounded-full p-1 shadow-xl gap-1"
