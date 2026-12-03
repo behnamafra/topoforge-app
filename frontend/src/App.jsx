@@ -15,6 +15,7 @@ import { useAuth } from './hooks/useAuth';
 import { useTopology } from './hooks/useTopology';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { computeAutoLayout } from './utils/autoLayout';
+import WebSshModal from './components/modals/WebSshModal';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
@@ -1231,6 +1232,8 @@ export default function App() {
     ]
   );
 
+  const [webSshNode, setWebSshNode] = useState(null);
+
   const handleDuplicateNode = useCallback(
     async (sourceNode) => {
       if (!isAdmin || !sourceNode || sourceNode.type === 'remote_peer') return;
@@ -1747,6 +1750,7 @@ export default function App() {
           onToggleLayer={handleToggleLayer}
           onResetLayers={handleResetLayers}
           onDuplicateNode={handleDuplicateNode}
+          onOpenWebSsh={setWebSshNode}
           onQuickUpdateLink={handleQuickUpdateLink}
           showToast={showToast}
           onClearSelections={clearAllSelections}
@@ -1983,6 +1987,13 @@ export default function App() {
         onSelectResult={handleQuickSearchSelect}
         onClose={() => setShowQuickSearch(false)}
       />
+          <WebSshModal
+        isOpen={Boolean(webSshNode)}
+        node={webSshNode}
+        onClose={() => setWebSshNode(null)}
+        onToast={showToast}
+      />
+
     </div>
   );
 }

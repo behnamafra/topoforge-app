@@ -61,6 +61,7 @@ export default function TopologyCanvas({
   onJumpToRemoteSite,
   onDeleteNode,
   onDuplicateNode,
+  onOpenWebSsh,
   onQuickUpdateLink,
   showToast,
   onAlignSelected,
@@ -415,6 +416,7 @@ export default function TopologyCanvas({
         onClose={() => setContextMenu(null)}
         onEditNode={onNodeDoubleClick}
         onDuplicateNode={onDuplicateNode}
+        onOpenWebSsh={onOpenWebSsh}
         onDeleteNode={onDeleteNode}
         onEditLink={onEditLink}
         onQuickUpdateLink={onQuickUpdateLink}

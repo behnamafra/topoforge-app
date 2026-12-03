@@ -51,6 +51,7 @@ export default function CanvasContextMenu({
   onClose,
   onEditNode,
   onDuplicateNode,
+  onOpenWebSsh,
   onDeleteNode,
   onEditLink,
   onQuickUpdateLink,
@@ -80,7 +81,7 @@ export default function CanvasContextMenu({
   if (!menu) return null;
 
   const menuWidth = menu.type === 'link' ? 256 : 232;
-  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 290 : 190;
+  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 336 : 190;
   const left = Math.min(menu.x, Math.max(12, window.innerWidth - menuWidth - 12));
   const top = Math.min(menu.y, Math.max(12, window.innerHeight - estimatedHeight - 12));
 
@@ -140,8 +141,22 @@ export default function CanvasContextMenu({
         </div>
 
         {/* Direct Management / Console Links */}
-        {(node.url || cleanHostIp) && (
+        {(node.url || cleanHostIp || (isAdmin && !isRemotePeer)) && (
           <div className="py-1 border-t border-neutral-800">
+            {isAdmin && !isRemotePeer && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenWebSsh?.(node);
+                }}
+                className="w-full px-3.5 py-1.5 text-left text-emerald-300 hover:bg-emerald-500/15 flex items-center gap-2.5 transition-colors font-medium"
+              >
+                <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Web SSH (In-Browser)</span>
+              </button>
+            )}
+
             {node.url && (
               <button
                 type="button"
@@ -179,8 +194,8 @@ export default function CanvasContextMenu({
                   }}
                   className="w-full px-3.5 py-1.5 text-left text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5 transition-colors"
                 >
-                  <Terminal className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Launch SSH ({cleanHostIp})</span>
+                  <Terminal className="w-3.5 h-3.5 text-teal-400" />
+                  <span>External SSH ({cleanHostIp})</span>
                 </button>
               </>
             )}
