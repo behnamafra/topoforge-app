@@ -113,5 +113,7 @@ ensureColumn('links', 'capacity', "TEXT DEFAULT ''");
 ensureColumn('links', 'label', "TEXT DEFAULT ''");
 ensureColumn('links', 'netboxCableId', 'INTEGER DEFAULT NULL');
 ensureColumn('links', 'lineStyle', "TEXT DEFAULT 'straight'");
+ensureColumn('links', 'color', "TEXT DEFAULT ''");
+ensureColumn('links', 'dashStyle', "TEXT DEFAULT 'solid'");
 
 module.exports = { db, ensureColumn };

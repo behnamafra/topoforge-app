@@ -66,6 +66,8 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
             capacity: '',
             label: '',
             lineStyle: 'straight',
+            color: '',
+            dashStyle: 'solid',
             ...l
           }))
         );
@@ -451,7 +453,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         targetPort: '',
         capacity: '',
         label: linkType === 'port-channel' ? `Po${poCount}` : '',
-        lineStyle: 'straight'
+        lineStyle: 'straight',
+        color: '',
+        dashStyle: 'solid'
       };
 
       setLinks((prev) => [...prev, link]);
@@ -475,7 +479,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         targetPort: fields.targetPort?.trim() || '',
         capacity: fields.capacity?.trim() || '',
         label: fields.label?.trim() || '',
-        lineStyle: fields.lineStyle || 'straight'
+        lineStyle: fields.lineStyle || 'straight',
+        color: fields.color || '',
+        dashStyle: fields.dashStyle || 'solid'
       };
 
       setLinks((prev) => prev.map((l) => (l.id === linkId ? { ...l, ...clean } : l)));
@@ -714,7 +720,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
             targetPort: l.targetPort || '',
             capacity: l.capacity || '',
             label: l.label || '',
-            lineStyle: l.lineStyle || 'straight'
+            lineStyle: l.lineStyle || 'straight',
+            color: l.color || '',
+            dashStyle: l.dashStyle || 'solid'
           }));
 
         const importedZones = (Array.isArray(data.zones) ? data.zones : []).map((z) => ({

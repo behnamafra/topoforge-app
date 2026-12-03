@@ -1,6 +1,6 @@
 import React from 'react';
 import { X, Trash2, Link as LinkIcon } from 'lucide-react';
-import { CAPACITY_PRESETS } from '../../constants/topology';
+import { CAPACITY_PRESETS, LINK_COLORS } from '../../constants/topology';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 import PortSelectInput from './PortSelectInput';
 
@@ -34,6 +34,12 @@ const LINE_STYLE_OPTIONS = [
   }
 ];
 
+const DASH_STYLE_OPTIONS = [
+  { value: 'solid', label: 'Solid', dashArray: 'none' },
+  { value: 'dashed', label: 'Dashed (Failover)', dashArray: '5,3' },
+  { value: 'dotted', label: 'Dotted', dashArray: '1.5,3' }
+];
+
 export default function LinkModal({
   link,
   nodes,
@@ -48,6 +54,8 @@ export default function LinkModal({
   const srcNode = nodes.find((n) => n.id === link.sourceId);
   const dstNode = nodes.find((n) => n.id === link.targetId);
   const currentLineStyle = link.lineStyle || 'straight';
+  const currentDashStyle = link.dashStyle || 'solid';
+  const currentColor = link.color && LINK_COLORS[link.color] ? link.color : 'default';
   const bothNetbox = Boolean(srcNode?.netboxDeviceId && dstNode?.netboxDeviceId);
 
   const handleInterfaceMeta = (side, iface) => {
@@ -62,7 +70,7 @@ export default function LinkModal({
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
-      <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-2xl shadow-2xl w-full max-w-md">
+      <div className="bg-neutral-900 border border-neutral-800 p-6 rounded-2xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-1">
           <h3 className="text-lg font-semibold text-white">
             {isAdmin ? 'Link Properties' : 'Link Details (Read-Only)'}
@@ -89,7 +97,7 @@ export default function LinkModal({
         </div>
 
         {isAdmin ? (
-          <form onSubmit={onSave} className="flex flex-col gap-4">
+          <form onSubmit={onSave} className="flex flex-col gap-3.5">
             <div>
               <label className="block text-xs font-medium text-neutral-400 mb-1.5">
                 Connection Type
@@ -124,7 +132,7 @@ export default function LinkModal({
 
             <div>
               <label className="block text-xs font-medium text-neutral-400 mb-1.5">
-                Line Style
+                Routing Geometry
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {LINE_STYLE_OPTIONS.map((opt) => (
@@ -140,6 +148,60 @@ export default function LinkModal({
                   >
                     {opt.icon}
                     <span>{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                Line Pattern (Primary / Failover)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {DASH_STYLE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => onChange({ ...link, dashStyle: opt.value })}
+                    className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg border text-xs font-medium transition-colors ${
+                      currentDashStyle === opt.value
+                        ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                        : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    <svg viewBox="0 0 24 8" className="w-5 h-2 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
+                      <line
+                        x1="1"
+                        y1="4"
+                        x2="23"
+                        y2="4"
+                        strokeDasharray={opt.dashArray === 'none' ? undefined : opt.dashArray}
+                      />
+                    </svg>
+                    <span className="truncate">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-400 mb-1.5">
+                Link Color
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {Object.entries(LINK_COLORS).map(([key, item]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => onChange({ ...link, color: key === 'default' ? '' : key })}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                      currentColor === key
+                        ? 'bg-neutral-800 border-blue-500 text-white'
+                        : 'bg-neutral-800/50 border-neutral-700 text-neutral-400 hover:text-neutral-200'
+                    }`}
+                  >
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.swatch}`} />
+                    <span className="truncate">{item.label}</span>
                   </button>
                 ))}
               </div>
@@ -201,7 +263,7 @@ export default function LinkModal({
               </label>
               <input
                 type="text"
-                placeholder={link.type === 'port-channel' ? 'e.g., Po1' : 'e.g., Trunk, VLAN 10-20'}
+                placeholder={link.type === 'port-channel' ? 'e.g., Po1' : 'e.g., Trunk, Backup WAN'}
                 value={link.label || ''}
                 onChange={(e) => onChange({ ...link, label: e.target.value })}
                 className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-blue-500"
@@ -246,8 +308,17 @@ export default function LinkModal({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-neutral-400">Line Style</span>
-                <span className="text-neutral-200 capitalize">{currentLineStyle}</span>
+                <span className="text-neutral-400">Style & Pattern</span>
+                <span className="text-neutral-200 capitalize">
+                  {currentLineStyle} • {currentDashStyle}
+                </span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-neutral-400">Color</span>
+                <span className="inline-flex items-center gap-1.5 text-neutral-200">
+                  <span className={`w-2.5 h-2.5 rounded-full ${LINK_COLORS[currentColor].swatch}`} />
+                  {LINK_COLORS[currentColor].label}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-neutral-400">{srcNode?.name || 'Source'} Port</span>

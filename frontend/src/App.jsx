@@ -1205,7 +1205,7 @@ export default function App() {
     const handleKeyDown = (e) => {
       if (!currentUser) return;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyK' || e.key.toLowerCase() === 'k')) {
         e.preventDefault();
         setShowQuickSearch((prev) => !prev);
         return;
@@ -1233,7 +1233,7 @@ export default function App() {
       }
 
       if (isAdmin && (e.ctrlKey || e.metaKey) && !e.altKey) {
-        const lowerKey = e.key.toLowerCase();
+        const code = e.code; const lowerKey = e.key.toLowerCase();
         if (lowerKey === 'z' && !e.shiftKey) {
           e.preventDefault();
           undoRedo.undo();

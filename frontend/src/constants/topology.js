@@ -148,3 +148,25 @@ export const ANNOTATION_COLORS = {
     textHex: '#f3e8ff'
   }
 };
+
+export const LINK_COLORS = {
+  default: { label: 'Default', swatch: 'bg-slate-500', hex: null, badgeText: null },
+  blue: { label: 'Blue / Primary', swatch: 'bg-blue-500', hex: '#3b82f6', badgeText: '#93c5fd' },
+  emerald: { label: 'Green / Active', swatch: 'bg-emerald-500', hex: '#10b981', badgeText: '#6ee7b7' },
+  amber: { label: 'Amber / Failover', swatch: 'bg-amber-500', hex: '#f59e0b', badgeText: '#fcd34d' },
+  red: { label: 'Red / Critical', swatch: 'bg-red-500', hex: '#ef4444', badgeText: '#fca5a5' },
+  purple: { label: 'Purple / WAN', swatch: 'bg-purple-500', hex: '#a855f7', badgeText: '#d8b4fe' },
+  cyan: { label: 'Cyan / Tunnel', swatch: 'bg-cyan-500', hex: '#06b6d4', badgeText: '#67e8f9' }
+};
+
+export function resolveLinkStrokeColor(link) {
+  const custom = link?.color && LINK_COLORS[link.color]?.hex;
+  if (custom) return custom;
+  return link?.type === 'port-channel' ? '#14b8a6' : '#64748b';
+}
+
+export function resolveLinkDashArray(dashStyle) {
+  if (dashStyle === 'dashed') return '8,5';
+  if (dashStyle === 'dotted') return '2,5';
+  return 'none';
+}

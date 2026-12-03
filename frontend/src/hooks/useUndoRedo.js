@@ -262,7 +262,7 @@ async function syncSnapshotDiffToBackend(fromSnap, toSnap) {
           body: JSON.stringify(nextLink)
         })
           .then(() => {
-            if (nextLink.lineStyle && nextLink.lineStyle !== 'straight') {
+            if ((nextLink.lineStyle && nextLink.lineStyle !== 'straight') || nextLink.color || (nextLink.dashStyle && nextLink.dashStyle !== 'solid')) {
               return apiFetch(`/links/${id}`, {
                 method: 'PUT',
                 body: JSON.stringify({
@@ -271,7 +271,9 @@ async function syncSnapshotDiffToBackend(fromSnap, toSnap) {
                   targetPort: nextLink.targetPort || '',
                   capacity: nextLink.capacity || '',
                   label: nextLink.label || '',
-                  lineStyle: nextLink.lineStyle
+                  lineStyle: nextLink.lineStyle || 'straight',
+                  color: nextLink.color || '',
+                  dashStyle: nextLink.dashStyle || 'solid'
                 })
               });
             }
@@ -286,7 +288,9 @@ async function syncSnapshotDiffToBackend(fromSnap, toSnap) {
         (prevLink.targetPort || '') !== (nextLink.targetPort || '') ||
         (prevLink.capacity || '') !== (nextLink.capacity || '') ||
         (prevLink.label || '') !== (nextLink.label || '') ||
-        (prevLink.lineStyle || 'straight') !== (nextLink.lineStyle || 'straight');
+        (prevLink.lineStyle || 'straight') !== (nextLink.lineStyle || 'straight') ||
+        (prevLink.color || '') !== (nextLink.color || '') ||
+        (prevLink.dashStyle || 'solid') !== (nextLink.dashStyle || 'solid');
 
       if (linkChanged) {
         requests.push(
@@ -298,7 +302,9 @@ async function syncSnapshotDiffToBackend(fromSnap, toSnap) {
               targetPort: nextLink.targetPort || '',
               capacity: nextLink.capacity || '',
               label: nextLink.label || '',
-              lineStyle: nextLink.lineStyle || 'straight'
+              lineStyle: nextLink.lineStyle || 'straight',
+              color: nextLink.color || '',
+              dashStyle: nextLink.dashStyle || 'solid'
             })
           }).catch(() => {})
         );

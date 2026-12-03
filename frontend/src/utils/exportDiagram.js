@@ -3,6 +3,9 @@ import {
   NODE_CENTER_OFFSET,
   ZONE_COLORS,
   ANNOTATION_COLORS,
+  LINK_COLORS,
+  resolveLinkStrokeColor,
+  resolveLinkDashArray,
   NETBOX_STATUS_STYLES
 } from '../constants/topology';
 import { getDeviceIconInnerSvg } from '../components/icons/DeviceIcons';
@@ -108,6 +111,8 @@ export function exportSiteAsJson({
       targetId: l.targetId,
       type: l.type || 'standard',
       lineStyle: l.lineStyle || 'straight',
+      color: l.color || '',
+      dashStyle: l.dashStyle || 'solid',
       sourcePort: l.sourcePort || '',
       targetPort: l.targetPort || '',
       capacity: l.capacity || '',
@@ -207,16 +212,19 @@ function buildTopologySvg({ site, nodes, links, zones, annotations = [], localNo
       });
 
       const isPortChannel = link.type === 'port-channel';
-      const stroke = isPortChannel ? '#14b8a6' : '#64748b';
+      const customColorDef = link.color ? LINK_COLORS[link.color] : null;
+      const stroke = resolveLinkStrokeColor(link);
+      const dashVal = resolveLinkDashArray(link.dashStyle);
+      const dashAttr = dashVal !== 'none' ? `stroke-dasharray="${dashVal}"` : '';
 
       const lineMarkup = isPortChannel
         ? `
-          <path d="${geom.pcPath1}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
-          <path d="${geom.pcPath2}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />
+          <path d="${geom.pcPath1}" fill="none" stroke="${stroke}" stroke-width="2" ${dashAttr} stroke-linejoin="round" />
+          <path d="${geom.pcPath2}" fill="none" stroke="${stroke}" stroke-width="2" ${dashAttr} stroke-linejoin="round" />
           <ellipse cx="${geom.midX}" cy="${geom.midY}" rx="8" ry="13"
                    transform="rotate(${geom.midAngleDeg} ${geom.midX} ${geom.midY})"
                    fill="#1e1e1e" stroke="${stroke}" stroke-width="2" />`
-        : `<path d="${geom.pathD}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" />`;
+        : `<path d="${geom.pathD}" fill="none" stroke="${stroke}" stroke-width="2" ${dashAttr} stroke-linejoin="round" />`;
 
       const srcPortMarkup =
         link.sourcePort && geom.len > 65
@@ -256,9 +264,9 @@ function buildTopologySvg({ site, nodes, links, zones, annotations = [], localNo
             return `
               <g transform="translate(${geom.midX}, ${by})">
                 <rect x="${-w / 2}" y="-9" width="${w}" height="18" rx="9" fill="#09090b"
-                      stroke="${isPortChannel ? '#0d9488' : '#3b82f6'}" />
+                      stroke="${customColorDef?.hex || (isPortChannel ? '#0d9488' : '#3b82f6')}" />
                 <text text-anchor="middle" dominant-baseline="central"
-                      fill="${isPortChannel ? '#5eead4' : '#93c5fd'}"
+                      fill="${customColorDef?.badgeText || (isPortChannel ? '#5eead4' : '#93c5fd')}"
                       font-family="sans-serif" font-size="9.5" font-weight="600">${esc}</text>
               </g>`;
           })()

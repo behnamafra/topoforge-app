@@ -230,13 +230,15 @@ router.post('/links', requireAuth, requireAdmin, async (req, res) => {
     capacity = '',
     label = '',
     netboxCableId = null,
-    lineStyle = 'straight'
+    lineStyle = 'straight',
+    color = '',
+    dashStyle = 'solid'
   } = req.body;
 
   db.prepare(`
-    INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle);
+    INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle);
 
   let finalCableId = netboxCableId;
   let netboxSync = { status: 'skipped' };
@@ -262,12 +264,14 @@ router.put('/links/:id', requireAuth, requireAdmin, async (req, res) => {
     targetPort = '',
     capacity = '',
     label = '',
-    lineStyle = 'straight'
+    lineStyle = 'straight',
+    color = '',
+    dashStyle = 'solid'
   } = req.body;
 
   db.prepare(`
-    UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?, lineStyle = ? WHERE id = ?
-  `).run(type, sourcePort, targetPort, capacity, label, lineStyle, req.params.id);
+    UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?, lineStyle = ?, color = ?, dashStyle = ? WHERE id = ?
+  `).run(type, sourcePort, targetPort, capacity, label, lineStyle, color, dashStyle, req.params.id);
 
   const updatedLink = db.prepare('SELECT * FROM links WHERE id = ?').get(req.params.id);
   let finalCableId = updatedLink?.netboxCableId || null;

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Pencil, Eye, Trash2 } from 'lucide-react';
-import { NODE_CENTER_OFFSET } from '../../constants/topology';
+import { NODE_CENTER_OFFSET, LINK_COLORS, resolveLinkStrokeColor, resolveLinkDashArray } from '../../constants/topology';
 import { buildParallelLinkMap, computeLinkGeometry } from '../../utils/linkGeometry';
 
 export default function LinksLayer({
@@ -64,7 +64,9 @@ export default function LinksLayer({
         {computedLinks.map(({ link, sourceNode, targetNode, geom }) => {
           const isSelected = selectedLinkId === link.id;
           const isPortChannel = link.type === 'port-channel';
-          const strokeColor = isSelected ? '#3b82f6' : isPortChannel ? '#14b8a6' : '#64748b';
+          const customColorDef = link.color ? LINK_COLORS[link.color] : null;
+          const strokeColor = resolveLinkStrokeColor(link);
+          const dashArray = resolveLinkDashArray(link.dashStyle);
 
           const centerParts = [];
           if (link.label) centerParts.push(link.label);
@@ -102,20 +104,34 @@ export default function LinksLayer({
                 strokeLinejoin="round"
               />
 
+              {isSelected && (
+                <path
+                  d={geom.pathD}
+                  fill="none"
+                  stroke="#3b82f6"
+                  strokeOpacity="0.32"
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
+
               {isPortChannel ? (
                 <>
                   <path
                     d={geom.pcPath1}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? '2.5' : '2'}
+                    strokeWidth={isSelected ? '2.6' : '2'}
+                    strokeDasharray={dashArray}
                     strokeLinejoin="round"
                   />
                   <path
                     d={geom.pcPath2}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? '2.5' : '2'}
+                    strokeWidth={isSelected ? '2.6' : '2'}
+                    strokeDasharray={dashArray}
                     strokeLinejoin="round"
                   />
                   <ellipse
@@ -134,8 +150,8 @@ export default function LinksLayer({
                   d={geom.pathD}
                   fill="none"
                   stroke={strokeColor}
-                  strokeWidth={isSelected ? '3' : '2'}
-                  strokeDasharray={isSelected ? '5,5' : 'none'}
+                  strokeWidth={isSelected ? '2.8' : '2.1'}
+                  strokeDasharray={dashArray}
                   strokeLinejoin="round"
                 />
               )}
@@ -197,13 +213,13 @@ export default function LinksLayer({
                     height="18"
                     rx="9"
                     fill="#09090b"
-                    stroke={isPortChannel ? '#0d9488' : '#3b82f6'}
+                    stroke={customColorDef?.hex || (isPortChannel ? '#0d9488' : '#3b82f6')}
                     strokeWidth="1"
                   />
                   <text
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fill={isPortChannel ? '#5eead4' : '#93c5fd'}
+                    fill={customColorDef?.badgeText || (isPortChannel ? '#5eead4' : '#93c5fd')}
                     fontSize="9.5"
                     fontWeight="600"
                   >
