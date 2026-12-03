@@ -13,7 +13,9 @@ import {
   ChevronUp,
   ChevronDown,
   GitFork,
-  Workflow
+  Workflow,
+  CircleDot,
+  Share2
 } from 'lucide-react';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 
@@ -201,6 +203,44 @@ export default function FloatingCanvasControls({
                     </div>
                     <div className="text-[11px] text-neutral-400 leading-snug mt-0.5">
                       Top-down tiers: WAN → Router/FW → L3 → L2 → FEX → Servers
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutMenuOpen(false);
+                    onAutoLayout?.('ring');
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-neutral-800 flex items-start gap-2.5 transition-colors border-t border-neutral-800/70"
+                >
+                  <CircleDot className="w-4 h-4 text-cyan-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-xs font-medium text-neutral-100">
+                      Ring / WAN Topology
+                    </div>
+                    <div className="text-[11px] text-neutral-400 leading-snug mt-0.5">
+                      Elliptical ring placing connected WAN peers adjacent
+                    </div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutMenuOpen(false);
+                    onAutoLayout?.('force');
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left hover:bg-neutral-800 flex items-start gap-2.5 transition-colors border-t border-neutral-800/70"
+                >
+                  <Share2 className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-xs font-medium text-neutral-100">
+                      Force-Directed (Mesh)
+                    </div>
+                    <div className="text-[11px] text-neutral-400 leading-snug mt-0.5">
+                      Spring physics layout for complex mesh & NetBox imports
                     </div>
                   </div>
                 </button>

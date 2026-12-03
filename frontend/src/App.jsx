@@ -14,7 +14,7 @@ import {
 import { useAuth } from './hooks/useAuth';
 import { useTopology } from './hooks/useTopology';
 import { useUndoRedo } from './hooks/useUndoRedo';
-import { computeHierarchicalLayout } from './utils/autoLayout';
+import { computeAutoLayout } from './utils/autoLayout';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
@@ -1186,7 +1186,15 @@ export default function App() {
 
       if (targetNodes.length === 0) return;
 
-      const nextPositions = computeHierarchicalLayout(
+      const layoutLabels = {
+        hierarchical: 'Hierarchical (Spine-Leaf)',
+        ring: 'Ring / WAN',
+        force: 'Force-Directed (Mesh)'
+      };
+      const label = layoutLabels[algorithm] || layoutLabels.hierarchical;
+
+      const nextPositions = computeAutoLayout(
+        algorithm,
         targetNodes,
         activeLinks,
         localNodePositions,
@@ -1195,17 +1203,17 @@ export default function App() {
 
       const movedCount = Object.keys(nextPositions).length;
       if (movedCount === 0) {
-        showToast('Topology is already aligned to Hierarchical (Spine-Leaf) layout');
+        showToast(`Topology is already aligned to ${label} layout`);
         return;
       }
 
-      await runWithUndo('Auto-Layout (Spine-Leaf)', async () => {
+      await runWithUndo(`Auto-Layout (${label})`, async () => {
         setLocalNodePositions((prev) => ({ ...prev, ...nextPositions }));
         await topology.persistNodePositions(nextPositions);
       });
 
       showToast(
-        `Applied Hierarchical (Spine-Leaf) layout to ${movedCount} ${
+        `Applied ${label} layout to ${movedCount} ${
           movedCount === 1 ? 'device' : 'devices'
         }`
       );
