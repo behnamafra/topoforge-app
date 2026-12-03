@@ -25,7 +25,9 @@ import {
   ChevronDown,
   Image as ImageIcon,
   FileCode2,
-  FileJson
+  FileJson,
+  Undo2,
+  Redo2
 } from 'lucide-react';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 
@@ -60,6 +62,10 @@ export default function Navbar({
   onChangeMode,
   snapToGrid,
   onToggleSnapToGrid,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
   onOpenUsers,
   onLogout
 }) {
@@ -352,6 +358,23 @@ export default function Navbar({
                 <path d="M2 5.5h12M2 10.5h12M5.5 2v12M10.5 2v12" />
               </svg>
               <span className="hidden xl:inline">Grid</span>
+            </button>
+            <div className="w-px bg-neutral-800 my-0.5 mx-0.5" />
+            <button
+              onClick={onUndo}
+              disabled={!canUndo}
+              className="p-1.5 rounded-md text-neutral-300 hover:text-white hover:bg-neutral-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              title="Undo (Ctrl+Z)"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={onRedo}
+              disabled={!canRedo}
+              className="p-1.5 rounded-md text-neutral-300 hover:text-white hover:bg-neutral-800 disabled:opacity-30 disabled:pointer-events-none transition-colors"
+              title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
             </button>
           </div>
         )}

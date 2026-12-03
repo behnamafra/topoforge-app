@@ -13,6 +13,7 @@ import {
 } from './constants/topology';
 import { useAuth } from './hooks/useAuth';
 import { useTopology } from './hooks/useTopology';
+import { useUndoRedo } from './hooks/useUndoRedo';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
@@ -81,6 +82,10 @@ export default function App() {
     activeZones,
     activeAnnotations,
     loading,
+    setNodes,
+    setLinks,
+    setZones,
+    setAnnotations,
     localNodePositions,
     setLocalNodePositions,
     localZoneRects,
@@ -178,6 +183,8 @@ export default function App() {
   const canvasWrapperRef = useRef(null);
   const panStartRef = useRef({ x: 0, y: 0 });
   const initialPanOffsetRef = useRef({ x: 0, y: 0 });
+  const pendingDragSnapshotRef = useRef(null);
+  const pendingResizeSnapshotRef = useRef(null);
 
   const clearAllSelections = useCallback(() => {
     setSelectedNodeIds([]);
@@ -185,6 +192,38 @@ export default function App() {
     setSelectedAnnotationIds([]);
     setSelectedLinkId(null);
   }, []);
+
+  const undoRedo = useUndoRedo({
+    isAdmin,
+    activeSiteId,
+    activeNodes,
+    activeLinks,
+    activeZones,
+    activeAnnotations,
+    localNodePositions,
+    localZoneRects,
+    localAnnotationRects,
+    setNodes,
+    setLinks,
+    setZones,
+    setAnnotations,
+    setLocalNodePositions,
+    setLocalZoneRects,
+    setLocalAnnotationRects,
+    clearAllSelections,
+    showToast
+  });
+
+  const runWithUndo = useCallback(
+    async (label, actionFn) => {
+      const before = undoRedo.captureSnapshot();
+      const result = await actionFn();
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      undoRedo.commitAfterMutation(before, label);
+      return result;
+    },
+    [undoRedo]
+  );
 
   const handleLogout = useCallback(() => {
     logout();
@@ -493,7 +532,7 @@ export default function App() {
     const x = snapToGrid && !e.altKey ? snapValueToGrid(rawDrop.x, GRID_SIZE) : rawDrop.x;
     const y = snapToGrid && !e.altKey ? snapValueToGrid(rawDrop.y, GRID_SIZE) : rawDrop.y;
     if (itemType === 'zone_box') {
-      topology.addZone(x - 140, y - 95).then((z) => {
+      runWithUndo('Add Zone', () => topology.addZone(x - 140, y - 95)).then((z) => {
         if (z) {
           setSelectedZoneIds([z.id]);
           setSelectedNodeIds([]);
@@ -501,7 +540,7 @@ export default function App() {
         }
       });
     } else if (itemType === 'text_note') {
-      topology.addAnnotation(x - 110, y - 45).then((ann) => {
+      runWithUndo('Add Text Note', () => topology.addAnnotation(x - 110, y - 45)).then((ann) => {
         if (ann) {
           setSelectedAnnotationIds([ann.id]);
           setSelectedNodeIds([]);
@@ -530,6 +569,7 @@ export default function App() {
 
   // --- Pointer / Drag / Resize / Marquee Handlers ---
   const beginGroupDrag = (clientX, clientY, targetNodeIds, targetZoneIds, targetAnnotationIds = []) => {
+    pendingDragSnapshotRef.current = undoRedo.captureSnapshot();
     const startCanvasPos = getScaledCoordinates(clientX, clientY);
     const initialNodes = {};
     targetNodeIds.forEach((id) => {
@@ -760,22 +800,45 @@ export default function App() {
 
     if (isAdmin && resizingZoneState) {
       const finalRect = localZoneRects[resizingZoneState.id];
-      if (finalRect) await topology.persistZoneRect(resizingZoneState.id, finalRect);
+      const initRect = resizingZoneState.initialRect;
+      const beforeSnap = pendingResizeSnapshotRef.current;
+      pendingResizeSnapshotRef.current = null;
+      if (finalRect) {
+        await topology.persistZoneRect(resizingZoneState.id, finalRect);
+        if (beforeSnap && (finalRect.width !== initRect.width || finalRect.height !== initRect.height)) {
+          await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          undoRedo.commitAfterMutation(beforeSnap, 'Resize Zone');
+        }
+      }
       setResizingZoneState(null);
     }
 
     if (isAdmin && resizingAnnotationState) {
       const finalRect = localAnnotationRects[resizingAnnotationState.id];
-      if (finalRect) await topology.persistAnnotationRect(resizingAnnotationState.id, finalRect);
+      const initRect = resizingAnnotationState.initialRect;
+      const beforeSnap = pendingResizeSnapshotRef.current;
+      pendingResizeSnapshotRef.current = null;
+      if (finalRect) {
+        await topology.persistAnnotationRect(resizingAnnotationState.id, finalRect);
+        if (beforeSnap && (finalRect.width !== initRect.width || finalRect.height !== initRect.height)) {
+          await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+          undoRedo.commitAfterMutation(beforeSnap, 'Resize Note');
+        }
+      }
       setResizingAnnotationState(null);
     }
 
     if (isAdmin && dragState) {
+      const beforeSnap = pendingDragSnapshotRef.current;
+      pendingDragSnapshotRef.current = null;
+      let anyMoved = false;
+
       const movedNodes = {};
       Object.entries(dragState.initialNodes).forEach(([id, initPos]) => {
         const finalPos = localNodePositions[id];
         if (finalPos && (finalPos.x !== initPos.x || finalPos.y !== initPos.y)) {
           movedNodes[id] = finalPos;
+          anyMoved = true;
         }
       });
       if (Object.keys(movedNodes).length > 0) {
@@ -785,15 +848,23 @@ export default function App() {
       for (const [id, initRect] of Object.entries(dragState.initialZones)) {
         const finalRect = localZoneRects[id];
         if (finalRect && (finalRect.x !== initRect.x || finalRect.y !== initRect.y)) {
+          anyMoved = true;
           await topology.persistZoneRect(id, finalRect);
         }
       }
       for (const [id, initRect] of Object.entries(dragState.initialAnnotations || {})) {
         const finalRect = localAnnotationRects[id];
         if (finalRect && (finalRect.x !== initRect.x || finalRect.y !== initRect.y)) {
+          anyMoved = true;
           await topology.persistAnnotationRect(id, finalRect);
         }
       }
+
+      if (anyMoved && beforeSnap) {
+        await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        undoRedo.commitAfterMutation(beforeSnap, 'Move Items');
+      }
+
       setDragState(null);
       setAlignmentGuides([]);
     }
@@ -914,7 +985,10 @@ export default function App() {
       connectingState &&
       connectingState.nodeId !== node.id
     ) {
-      topology.addLink(connectingState.nodeId, node.id, connectingState.linkType).then((l) => {
+      runWithUndo(
+        connectingState.linkType === 'port-channel' ? 'Add Port-Channel' : 'Add Link',
+        () => topology.addLink(connectingState.nodeId, node.id, connectingState.linkType)
+      ).then((l) => {
         if (l) {
           setSelectedLinkId(l.id);
           setSelectedNodeIds([]);
@@ -965,6 +1039,7 @@ export default function App() {
 
   const handleZoneResizePointerDown = (e, zone) => {
     if (!isAdmin) return;
+    pendingResizeSnapshotRef.current = undoRedo.captureSnapshot();
     e.stopPropagation();
     const currentRect = localZoneRects[zone.id] || {
       x: zone.x,
@@ -1041,6 +1116,7 @@ export default function App() {
 
   const handleAnnotationResizePointerDown = (e, ann) => {
     if (!isAdmin) return;
+    pendingResizeSnapshotRef.current = undoRedo.captureSnapshot();
     e.stopPropagation();
     const currentRect = localAnnotationRects[ann.id] || {
       x: ann.x,
@@ -1103,7 +1179,10 @@ export default function App() {
       }
 
       if (tasks.length > 0) {
+        const beforeAlign = undoRedo.captureSnapshot();
         await Promise.all(tasks);
+        await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        undoRedo.commitAfterMutation(beforeAlign, 'Align Items');
       }
     },
     [
@@ -1153,6 +1232,20 @@ export default function App() {
         return;
       }
 
+      if (isAdmin && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        const lowerKey = e.key.toLowerCase();
+        if (lowerKey === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          undoRedo.undo();
+          return;
+        }
+        if ((lowerKey === 'y' && !e.shiftKey) || (lowerKey === 'z' && e.shiftKey)) {
+          e.preventDefault();
+          undoRedo.redo();
+          return;
+        }
+      }
+
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         setIsSpacePressed(true);
@@ -1162,21 +1255,31 @@ export default function App() {
         setConnectingState(null);
       }
       if (isAdmin && (e.key === 'Backspace' || e.key === 'Delete')) {
-        if (selectedNodeIds.length > 0) {
-          topology.deleteNodes(selectedNodeIds);
-          setSelectedNodeIds([]);
-        }
-        if (selectedZoneIds.length > 0) {
-          topology.deleteZones(selectedZoneIds);
-          setSelectedZoneIds([]);
-        }
-        if (selectedAnnotationIds.length > 0) {
-          topology.deleteAnnotations(selectedAnnotationIds);
-          setSelectedAnnotationIds([]);
-        }
-        if (selectedLinkId) {
-          topology.deleteLink(selectedLinkId);
-          setSelectedLinkId(null);
+        const hasAnySelection =
+          selectedNodeIds.length > 0 ||
+          selectedZoneIds.length > 0 ||
+          selectedAnnotationIds.length > 0 ||
+          Boolean(selectedLinkId);
+
+        if (hasAnySelection) {
+          runWithUndo('Delete Selection', async () => {
+            if (selectedNodeIds.length > 0) {
+              await topology.deleteNodes(selectedNodeIds);
+              setSelectedNodeIds([]);
+            }
+            if (selectedZoneIds.length > 0) {
+              await topology.deleteZones(selectedZoneIds);
+              setSelectedZoneIds([]);
+            }
+            if (selectedAnnotationIds.length > 0) {
+              await topology.deleteAnnotations(selectedAnnotationIds);
+              setSelectedAnnotationIds([]);
+            }
+            if (selectedLinkId) {
+              await topology.deleteLink(selectedLinkId);
+              setSelectedLinkId(null);
+            }
+          });
         }
       }
     };
@@ -1213,7 +1316,9 @@ export default function App() {
     siteToDelete,
     remotePeerModal,
     clearAllSelections,
-    topology
+    topology,
+    undoRedo,
+    runWithUndo
   ]);
 
   // --- Auth & Loading Screens ---
@@ -1329,7 +1434,10 @@ export default function App() {
           setNetboxInitialTab(tab);
           setShowNetboxModal(true);
         }}
-        onSyncNetbox={topology.syncActiveSiteWithNetbox}
+        onSyncNetbox={async () => {
+          await topology.syncActiveSiteWithNetbox();
+          undoRedo.clearSiteHistory(activeSiteId);
+        }}
         onCopyDeepLink={handleCopyDeepLink}
         onOpenQuickSearch={() => setShowQuickSearch(true)}
         onExportPng={handleExportPng}
@@ -1354,6 +1462,10 @@ export default function App() {
         }}
         snapToGrid={snapToGrid}
         onToggleSnapToGrid={handleToggleSnapToGrid}
+        canUndo={undoRedo.canUndo}
+        canRedo={undoRedo.canRedo}
+        onUndo={undoRedo.undo}
+        onRedo={undoRedo.redo}
         onOpenUsers={() => setShowUsersModal(true)}
         onLogout={handleLogout}
       />
@@ -1368,12 +1480,14 @@ export default function App() {
               openCreateRemotePeerModal(240 - panOffset.x / zoomScale, 120 - panOffset.y / zoomScale)
             }
             onAddZone={() =>
-              topology.addZone(180 - panOffset.x / zoomScale, 140 - panOffset.y / zoomScale)
+              runWithUndo('Add Zone', () =>
+                topology.addZone(180 - panOffset.x / zoomScale, 140 - panOffset.y / zoomScale)
+              )
             }
             onAddAnnotation={() =>
-              topology
-                .addAnnotation(220 - panOffset.x / zoomScale, 160 - panOffset.y / zoomScale)
-                .then((ann) => {
+              runWithUndo('Add Text Note', () =>
+                topology.addAnnotation(220 - panOffset.x / zoomScale, 160 - panOffset.y / zoomScale)
+              ).then((ann) => {
                   if (ann) {
                     setSelectedAnnotationIds([ann.id]);
                     setEditingAnnotation({ ...ann });
@@ -1420,7 +1534,7 @@ export default function App() {
             setEditingZone({ ...zone });
           }}
           onDeleteZone={(id) => {
-            topology.deleteZones([id]);
+            runWithUndo('Delete Zone', () => topology.deleteZones([id]));
             setSelectedZoneIds((prev) => prev.filter((zId) => zId !== id));
           }}
           onAnnotationPointerDown={handleAnnotationPointerDown}
@@ -1430,7 +1544,7 @@ export default function App() {
             setEditingAnnotation({ ...ann });
           }}
           onDeleteAnnotation={(id) => {
-            topology.deleteAnnotations([id]);
+            runWithUndo('Delete Note', () => topology.deleteAnnotations([id]));
             setSelectedAnnotationIds((prev) => prev.filter((aId) => aId !== id));
           }}
           onSelectLink={(id) => {
@@ -1440,7 +1554,7 @@ export default function App() {
           }}
           onEditLink={(link) => setEditingLink({ ...link })}
           onDeleteLink={(id) => {
-            topology.deleteLink(id);
+            runWithUndo('Delete Link', () => topology.deleteLink(id));
             if (selectedLinkId === id) setSelectedLinkId(null);
           }}
           onNodePointerDown={handleNodePointerDown}
@@ -1532,16 +1646,18 @@ export default function App() {
           e.preventDefault();
           if (!editingNode) return;
           if (editingNode.isNew) {
-            const created = await topology.addNode(
-              editingNode.type,
-              editingNode.x,
-              editingNode.y,
-              {
-                name: editingNode.name || '',
-                description: editingNode.description || '',
-                url: editingNode.url || '',
-                createInNetbox: netboxPayload
-              }
+            const created = await runWithUndo(`Add ${editingNode.name || 'Device'}`, () =>
+              topology.addNode(
+                editingNode.type,
+                editingNode.x,
+                editingNode.y,
+                {
+                  name: editingNode.name || '',
+                  description: editingNode.description || '',
+                  url: editingNode.url || '',
+                  createInNetbox: netboxPayload
+                }
+              )
             );
             if (created) {
               setSelectedNodeIds([created.id]);
@@ -1549,17 +1665,19 @@ export default function App() {
               setSelectedLinkId(null);
             }
           } else {
-            await topology.updateNodeDetails(editingNode.id, {
-              name: editingNode.name || '',
-              description: editingNode.description || '',
-              url: editingNode.url || '',
-              type: editingNode.type || 'switch_l2'
-            });
+            await runWithUndo(`Edit ${editingNode.name || 'Device'}`, () =>
+              topology.updateNodeDetails(editingNode.id, {
+                name: editingNode.name || '',
+                description: editingNode.description || '',
+                url: editingNode.url || '',
+                type: editingNode.type || 'switch_l2'
+              })
+            );
           }
           setEditingNode(null);
         }}
         onDelete={(id) => {
-          topology.deleteNodes([id]);
+          runWithUndo('Delete Device', () => topology.deleteNodes([id]));
           setSelectedNodeIds((prev) => prev.filter((nId) => nId !== id));
         }}
         onJumpToRemoteSite={handleJumpToRemoteSite}
@@ -1591,11 +1709,13 @@ export default function App() {
           onSave={async (e) => {
             e.preventDefault();
             if (!editingZone) return;
-            await topology.updateZoneDetails(editingZone.id, editingZone);
+            await runWithUndo('Edit Zone', () =>
+              topology.updateZoneDetails(editingZone.id, editingZone)
+            );
             setEditingZone(null);
           }}
           onDelete={(id) => {
-            topology.deleteZones([id]);
+            runWithUndo('Delete Zone', () => topology.deleteZones([id]));
             setSelectedZoneIds((prev) => prev.filter((zId) => zId !== id));
           }}
           onClose={() => setEditingZone(null)}
@@ -1609,11 +1729,13 @@ export default function App() {
           onSave={async (e) => {
             e.preventDefault();
             if (!editingAnnotation) return;
-            await topology.updateAnnotationDetails(editingAnnotation.id, editingAnnotation);
+            await runWithUndo('Edit Note', () =>
+              topology.updateAnnotationDetails(editingAnnotation.id, editingAnnotation)
+            );
             setEditingAnnotation(null);
           }}
           onDelete={(id) => {
-            topology.deleteAnnotations([id]);
+            runWithUndo('Delete Note', () => topology.deleteAnnotations([id]));
             setSelectedAnnotationIds((prev) => prev.filter((aId) => aId !== id));
           }}
           onClose={() => setEditingAnnotation(null)}
