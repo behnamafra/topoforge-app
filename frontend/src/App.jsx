@@ -26,6 +26,29 @@ import UsersModal from './components/modals/UsersModal';
 import QuickSearchModal from './components/modals/QuickSearchModal';
 import SiteModals from './components/modals/SiteModals';
 
+const VIEWPORTS_STORAGE_KEY = 'topoforge_site_viewports';
+
+function loadSavedViewports() {
+  try {
+    const raw = localStorage.getItem(VIEWPORTS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function saveSiteViewport(siteId, zoomScale, panOffset) {
+  if (!siteId) return;
+  try {
+    const all = loadSavedViewports();
+    all[siteId] = {
+      zoomScale,
+      panOffset: { x: panOffset.x, y: panOffset.y }
+    };
+    localStorage.setItem(VIEWPORTS_STORAGE_KEY, JSON.stringify(all));
+  } catch (_) {}
+}
+
 export default function App() {
   const [statusMessage, setStatusMessage] = useState(null);
   const showToast = useCallback((msg) => {
@@ -189,26 +212,45 @@ export default function App() {
     });
   }, [activeNodes, activeZones, localNodePositions, localZoneRects]);
 
-  // --- Auto Fit-to-Screen when switching site tabs or on initial load ---
-  const skipNextAutoFitRef = useRef(false);
-  const lastFittedSiteIdRef = useRef(null);
+  // --- Restore & Persist Pan/Zoom Viewport Per Site ---
+  const skipNextViewportRestoreRef = useRef(false);
+  const activeViewportSiteRef = useRef(null);
 
   useEffect(() => {
-    if (loading || !activeSiteId || !canvasWrapperRef.current) return;
-    if (lastFittedSiteIdRef.current === activeSiteId) return;
+    if (loading || !activeSiteId) return;
+    if (activeViewportSiteRef.current === activeSiteId) return;
 
-    lastFittedSiteIdRef.current = activeSiteId;
-
-    if (skipNextAutoFitRef.current) {
-      skipNextAutoFitRef.current = false;
+    if (skipNextViewportRestoreRef.current) {
+      skipNextViewportRestoreRef.current = false;
+      activeViewportSiteRef.current = activeSiteId;
       return;
     }
 
-    const rafId = requestAnimationFrame(() => {
-      handleFitToScreen();
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [loading, activeSiteId, handleFitToScreen]);
+    const saved = loadSavedViewports()[activeSiteId];
+    if (saved && typeof saved.zoomScale === 'number' && saved.panOffset) {
+      setZoomScale(saved.zoomScale);
+      setPanOffset({
+        x: Number(saved.panOffset.x) || 0,
+        y: Number(saved.panOffset.y) || 0
+      });
+    } else {
+      setZoomScale(1);
+      setPanOffset({ x: 0, y: 0 });
+    }
+
+    activeViewportSiteRef.current = activeSiteId;
+  }, [loading, activeSiteId]);
+
+  useEffect(() => {
+    if (loading || !activeSiteId) return;
+    if (activeViewportSiteRef.current !== activeSiteId) return;
+
+    const timer = setTimeout(() => {
+      saveSiteViewport(activeSiteId, zoomScale, panOffset);
+    }, 150);
+
+    return () => clearTimeout(timer);
+  }, [loading, activeSiteId, zoomScale, panOffset]);
 
   // --- Focus / Jump Helpers ---
   const focusOnPoint = useCallback(
@@ -257,7 +299,7 @@ export default function App() {
       );
 
       if (targetDevice) {
-        skipNextAutoFitRef.current = true;
+        skipNextViewportRestoreRef.current = true;
         const pos = localNodePositions[targetDevice.id] || {
           x: targetDevice.x,
           y: targetDevice.y
@@ -279,7 +321,7 @@ export default function App() {
     (res) => {
       if (res.siteId && res.siteId !== activeSiteId) {
         if (res.kind !== 'site') {
-          skipNextAutoFitRef.current = true;
+          skipNextViewportRestoreRef.current = true;
         }
         setActiveSiteId(res.siteId);
       }
