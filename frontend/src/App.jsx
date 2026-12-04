@@ -1232,7 +1232,34 @@ export default function App() {
     ]
   );
 
-  const [webSshNode, setWebSshNode] = useState(null);
+  const [sshSessions, setSshSessions] = useState([]);
+  const [activeSshSessionId, setActiveSshSessionId] = useState(null);
+  const [isSshMinimized, setIsSshMinimized] = useState(false);
+
+  const handleOpenWebSsh = useCallback((node = null) => {
+    const id = `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setSshSessions((prev) => [...prev, { id, node }]);
+    setActiveSshSessionId(id);
+    setIsSshMinimized(false);
+  }, []);
+
+  const handleCloseSshSession = useCallback((sessionId) => {
+    setSshSessions((prev) => {
+      const next = prev.filter((s) => s.id !== sessionId);
+      setActiveSshSessionId((currActive) => {
+        if (currActive !== sessionId) return currActive;
+        return next.length > 0 ? next[next.length - 1].id : null;
+      });
+      if (next.length === 0) setIsSshMinimized(false);
+      return next;
+    });
+  }, []);
+
+  const handleCloseAllSshSessions = useCallback(() => {
+    setSshSessions([]);
+    setActiveSshSessionId(null);
+    setIsSshMinimized(false);
+  }, []);
 
   const handleDuplicateNode = useCallback(
     async (sourceNode) => {
@@ -1750,7 +1777,7 @@ export default function App() {
           onToggleLayer={handleToggleLayer}
           onResetLayers={handleResetLayers}
           onDuplicateNode={handleDuplicateNode}
-          onOpenWebSsh={setWebSshNode}
+          onOpenWebSsh={handleOpenWebSsh}
           onQuickUpdateLink={handleQuickUpdateLink}
           showToast={showToast}
           onClearSelections={clearAllSelections}
@@ -1988,9 +2015,14 @@ export default function App() {
         onClose={() => setShowQuickSearch(false)}
       />
           <WebSshModal
-        isOpen={Boolean(webSshNode)}
-        node={webSshNode}
-        onClose={() => setWebSshNode(null)}
+        sessions={sshSessions}
+        activeSessionId={activeSshSessionId}
+        isMinimized={isSshMinimized}
+        onSelectSession={setActiveSshSessionId}
+        onNewTab={() => handleOpenWebSsh(null)}
+        onCloseSession={handleCloseSshSession}
+        onCloseAll={handleCloseAllSshSessions}
+        onToggleMinimize={setIsSshMinimized}
         onToast={showToast}
       />
 
