@@ -1,0 +1,59 @@
+const express = require('express');
+const { requireAuth, requireAdmin } = require('../../middleware/auth');
+const {
+  updateZabbixConfig,
+  testZabbixConnection,
+  syncZabbixData,
+  getZabbixSnapshot
+} = require('./zabbix.service');
+
+const router = express.Router();
+
+// Get Zabbix integration status, matched nodes & active triggers (All authenticated users)
+router.get('/status', requireAuth, (req, res) => {
+  res.json(getZabbixSnapshot());
+});
+
+// Get Zabbix configuration (Admin)
+router.get('/config', requireAuth, requireAdmin, (req, res) => {
+  const snap = getZabbixSnapshot();
+  res.json({ configured: snap.configured, config: snap.config, meta: snap.meta });
+});
+
+// Save Zabbix configuration and trigger immediate sync (Admin)
+router.post('/config', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const updated = updateZabbixConfig(req.body || {});
+    if (updated.enabled && updated.url) {
+      await syncZabbixData();
+    }
+    res.json(getZabbixSnapshot());
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to save Zabbix configuration' });
+  }
+});
+
+// Test Zabbix JSON-RPC API connection (Admin)
+router.post('/test', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const result = await testZabbixConnection(req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message || 'Zabbix connection test failed' });
+  }
+});
+
+// Manually trigger Zabbix host & trigger synchronization (Admin)
+router.post('/sync', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const snap = await syncZabbixData();
+    if (snap.meta?.lastError) {
+      return res.status(400).json({ error: snap.meta.lastError, ...snap });
+    }
+    res.json(snap);
+  } catch (err) {
+    res.status(400).json({ error: err.message || 'Failed to sync with Zabbix' });
+  }
+});
+
+module.exports = router;

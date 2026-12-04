@@ -18,6 +18,7 @@ import { useUndoRedo } from './hooks/useUndoRedo';
 import { computeAutoLayout } from './utils/autoLayout';
 import WebSshModal from './components/modals/WebSshModal';
 import AuditLogModal from './components/modals/AuditLogModal';
+import ZabbixModal from './components/modals/ZabbixModal';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
@@ -43,7 +44,8 @@ const DEFAULT_LAYER_VISIBILITY = {
   zones: true,
   annotations: true,
   netboxBadges: true,
-  pingStatus: true
+  pingStatus: true,
+  zabbixAlerts: true
 };
 
 function loadSavedLayerVisibility() {
@@ -1237,6 +1239,48 @@ export default function App() {
 
   const [sshSessions, setSshSessions] = useState([]);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
+  const [zabbixModalOpen, setZabbixModalOpen] = useState(false);
+  const [zabbixData, setZabbixData] = useState(null);
+  const [zabbixSyncing, setZabbixSyncing] = useState(false);
+
+  const fetchZabbixSnapshot = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      const resp = await apiFetch('/zabbix/status');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      setZabbixData(data);
+      setZabbixSyncing(Boolean(data.isSyncing));
+    } catch (_) {}
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setZabbixData(null);
+      return;
+    }
+    fetchZabbixSnapshot();
+    const timer = setInterval(fetchZabbixSnapshot, 15000);
+    return () => clearInterval(timer);
+  }, [currentUser, fetchZabbixSnapshot]);
+
+  const handleSyncZabbix = useCallback(async () => {
+    if (!isAdmin) return;
+    setZabbixSyncing(true);
+    try {
+      const resp = await apiFetch('/zabbix/sync', { method: 'POST' });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || 'Zabbix sync failed');
+      }
+      setZabbixData(data);
+      showToast(`Zabbix synced (${data.summary?.matchedHosts || 0} matched hosts)`);
+    } catch (err) {
+      showToast(err.message || 'Zabbix sync failed');
+    } finally {
+      setZabbixSyncing(false);
+    }
+  }, [isAdmin, showToast]);
   const [pingStatuses, setPingStatuses] = useState({});
   const [pingSummary, setPingSummary] = useState(null);
   const [pingConfig, setPingConfig] = useState({ enabled: true, intervalSec: 30, probeMode: 'auto' });
@@ -1709,6 +1753,8 @@ export default function App() {
         onToggleLayer={handleToggleLayer}
         onResetLayers={handleResetLayers}
         onOpenUsers={() => setShowUsersModal(true)}
+        zabbixData={zabbixData}
+        onOpenZabbix={() => setZabbixModalOpen(true)}
         onOpenAuditLog={() => setAuditLogOpen(true)}
         onLogout={handleLogout}
       />
@@ -1860,6 +1906,7 @@ export default function App() {
           pingRunning={pingRunning}
           onRunPingNow={handleRunPingNow}
           onUpdatePingConfig={handleUpdatePingConfig}
+          zabbixStatuses={zabbixData?.statuses || {}}
           onClearSelections={clearAllSelections}
         />
       </div>
@@ -2106,7 +2153,30 @@ export default function App() {
         onToast={showToast}
       />
 
-          <AuditLogModal
+          <ZabbixModal
+        isOpen={zabbixModalOpen}
+        isAdmin={isAdmin}
+        zabbixData={zabbixData}
+        zabbixSyncing={zabbixSyncing}
+        onSyncNow={handleSyncZabbix}
+        onUpdatedSnapshot={(snap) => setZabbixData(snap)}
+        onJumpToDevice={(siteId, nodeId) => {
+          setActiveSiteId(siteId);
+          clearAllSelections();
+          const targetNode = nodes.find((n) => n.id === nodeId);
+          if (targetNode) {
+            const pos = localNodePositions[targetNode.id] || { x: targetNode.x, y: targetNode.y };
+            focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET, 1.1, siteId);
+            setSelectedNodeIds([targetNode.id]);
+            setHighlightedNodeId(targetNode.id);
+            setTimeout(() => setHighlightedNodeId(null), 2600);
+          }
+        }}
+        onToast={showToast}
+        onClose={() => setZabbixModalOpen(false)}
+      />
+
+      <AuditLogModal
         isOpen={auditLogOpen}
         onClose={() => setAuditLogOpen(false)}
         onToast={showToast}

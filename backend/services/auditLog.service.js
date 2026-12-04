@@ -309,6 +309,20 @@ function buildAuditEvent(req, res, preState) {
     };
   }
 
+  // Zabbix Integration
+  if (resource === 'zabbix') {
+    if (subPath === 'test') return null;
+    return {
+      category: 'system',
+      action: subPath === 'config' ? 'ZABBIX_CONFIG' : 'ZABBIX_SYNC',
+      targetName: 'Zabbix Server',
+      details:
+        subPath === 'config'
+          ? 'Updated Zabbix JSON-RPC integration settings'
+          : 'Synchronized hosts and active triggers from Zabbix'
+    };
+  }
+
   // NetBox Integration
   if (resource === 'netbox') {
     const target = body.siteName || body.siteSlug || subPath || 'NetBox';

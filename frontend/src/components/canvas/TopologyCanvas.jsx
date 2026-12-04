@@ -39,7 +39,8 @@ export default function TopologyCanvas({
     zones: true,
     annotations: true,
     netboxBadges: true,
-    pingStatus: true
+    pingStatus: true,
+    zabbixAlerts: true
   },
   onDragOver,
   onDrop,
@@ -87,6 +88,7 @@ export default function TopologyCanvas({
   pingRunning = false,
   onRunPingNow,
   onUpdatePingConfig,
+  zabbixStatuses = {},
   onClearSelections
 }) {
   const [contextMenu, setContextMenu] = useState(null);
@@ -183,6 +185,8 @@ export default function TopologyCanvas({
             mousePos={mousePos}
             showPortLabels={layerVisibility.portLabels}
             showLinkBadges={layerVisibility.linkBadges}
+            showZabbixAlerts={layerVisibility.zabbixAlerts !== false}
+            zabbixStatuses={zabbixStatuses}
             onSelectLink={onSelectLink}
             onLinkContextMenu={handleLinkContextMenu}
             onEditLink={onEditLink}
@@ -202,6 +206,8 @@ export default function TopologyCanvas({
             showNetboxBadges={layerVisibility.netboxBadges}
             showPingStatus={layerVisibility.pingStatus !== false}
             pingStatuses={pingStatuses}
+            showZabbixAlerts={layerVisibility.zabbixAlerts !== false}
+            zabbixStatuses={zabbixStatuses}
             onNodePointerDown={onNodePointerDown}
             onNodePointerUp={onNodePointerUp}
             onNodeDoubleClick={onNodeDoubleClick}

@@ -23,7 +23,8 @@ import {
   Check,
   X,
   Info,
-  History
+  History,
+  BellRing
 } from 'lucide-react';
 import pkg from '../../../package.json';
 
@@ -43,6 +44,8 @@ export default function Navbar({
   netboxSyncing,
   onOpenNetbox,
   onSyncNetbox,
+  zabbixData,
+  onOpenZabbix,
   onCopyDeepLink,
   onOpenQuickSearch,
   onOpenMultiSiteOverview,
@@ -269,6 +272,46 @@ export default function Navbar({
               )}
             </>
           )}
+
+          <button
+            type="button"
+            onClick={onOpenZabbix}
+            className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-neutral-200 hover:text-white hover:bg-neutral-800 rounded-md transition-colors"
+            title="Zabbix Monitoring & Active Triggers"
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                !zabbixData?.configured
+                  ? 'bg-neutral-500'
+                  : (zabbixData?.summary?.disasterHighCount || 0) > 0
+                  ? 'bg-red-500 animate-ping'
+                  : (zabbixData?.summary?.totalProblems || 0) > 0
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-emerald-400'
+              }`}
+            />
+            <BellRing
+              className={`w-3.5 h-3.5 ${
+                (zabbixData?.summary?.disasterHighCount || 0) > 0
+                  ? 'text-red-400'
+                  : (zabbixData?.summary?.totalProblems || 0) > 0
+                  ? 'text-amber-400'
+                  : 'text-red-400/80'
+              }`}
+            />
+            <span className="hidden lg:inline">Zabbix</span>
+            {(zabbixData?.summary?.totalProblems || 0) > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  (zabbixData?.summary?.disasterHighCount || 0) > 0
+                    ? 'bg-red-500/25 text-red-300'
+                    : 'bg-amber-500/25 text-amber-200'
+                }`}
+              >
+                {zabbixData.summary.totalProblems}
+              </span>
+            )}
+          </button>
 
           <button
             onClick={onCopyDeepLink}

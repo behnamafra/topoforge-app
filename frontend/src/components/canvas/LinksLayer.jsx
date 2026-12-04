@@ -15,6 +15,8 @@ export default function LinksLayer({
   mousePos,
   showPortLabels = true,
   showLinkBadges = true,
+  showZabbixAlerts = true,
+  zabbixStatuses = {},
   onSelectLink,
   onLinkContextMenu,
   onEditLink,
@@ -69,7 +71,19 @@ export default function LinksLayer({
           const isSelected = selectedLinkId === link.id;
           const isPortChannel = link.type === 'port-channel';
           const customColorDef = link.color ? LINK_COLORS[link.color] : null;
-          const strokeColor = resolveLinkStrokeColor(link);
+          const srcZbx = showZabbixAlerts ? zabbixStatuses[sourceNode.id] : null;
+          const dstZbx = showZabbixAlerts ? zabbixStatuses[targetNode.id] : null;
+          const endpointMaxPriority = Math.max(
+            Number(srcZbx?.maxPriority || 0),
+            Number(dstZbx?.maxPriority || 0)
+          );
+          const linkAlertStroke =
+            endpointMaxPriority >= 4
+              ? '#ef4444'
+              : endpointMaxPriority >= 2
+              ? '#f59e0b'
+              : null;
+          const strokeColor = linkAlertStroke || resolveLinkStrokeColor(link);
           const dashArray = resolveLinkDashArray(link.dashStyle);
 
           const centerParts = [];
@@ -123,6 +137,18 @@ export default function LinksLayer({
                 strokeWidth="18"
                 strokeLinejoin="round"
               />
+
+              {linkAlertStroke && !isSelected && (
+                <path
+                  d={geom.pathD}
+                  fill="none"
+                  stroke={linkAlertStroke}
+                  strokeOpacity="0.24"
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
 
               {isSelected && (
                 <path

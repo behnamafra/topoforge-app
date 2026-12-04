@@ -41,7 +41,8 @@ export default function FloatingCanvasControls({
     zones: true,
     annotations: true,
     netboxBadges: true,
-    pingStatus: true
+    pingStatus: true,
+    zabbixAlerts: true
   },
   onToggleLayer,
   onResetLayers
@@ -70,7 +71,8 @@ export default function FloatingCanvasControls({
     { key: 'zones', label: 'Zone Boxes' },
     { key: 'annotations', label: 'Text Annotations' },
     { key: 'netboxBadges', label: 'NetBox Status & Links' },
-    { key: 'pingStatus', label: 'Live Ping & Latency' }
+    { key: 'pingStatus', label: 'Live Ping & Latency' },
+    { key: 'zabbixAlerts', label: 'Zabbix Alerts' }
   ];
   const activeCount = layerItems.filter((item) => layerVisibility[item.key]).length;
   const hasHiddenLayers = activeCount < layerItems.length;

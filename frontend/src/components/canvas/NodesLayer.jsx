@@ -15,6 +15,8 @@ export default function NodesLayer({
   showNetboxBadges = true,
   showPingStatus = true,
   pingStatuses = {},
+  showZabbixAlerts = true,
+  zabbixStatuses = {},
   onNodePointerDown,
   onNodeContextMenu,
   onNodePointerUp,
@@ -44,12 +46,17 @@ export default function NodesLayer({
         const pingInfo = !isRemotePeer ? pingStatuses[node.id] : null;
         const isPingUp = pingInfo?.status === 'up';
         const isPingDown = pingInfo?.status === 'down';
+        const zbxInfo = !isRemotePeer ? zabbixStatuses[node.id] : null;
+        const zbxPriority = showZabbixAlerts && zbxInfo ? Number(zbxInfo.maxPriority || 0) : 0;
+        const hasZbxAlert = zbxPriority >= 2;
+        const isZbxCritical = zbxPriority >= 4;
 
         const hoverTitle = [
           isRemotePeer ? `[Remote Peer → ${node.remoteSiteName || 'External Site'}]` : '',
           node.name,
           nbStatusStyle ? `NetBox: ${nbStatusStyle.label}` : '',
           pingInfo ? `Live Ping: ${pingInfo.status.toUpperCase()} (${pingInfo.method}${pingInfo.latencyMs !== null ? `, ${pingInfo.latencyMs} ms` : ''})` : '',
+          hasZbxAlert ? `Zabbix [${zbxInfo.severityLabel.toUpperCase()}]: ${zbxInfo.triggers?.[0]?.description || 'Active trigger'}` : '',
           node.netboxIp ? `IP: ${node.netboxIp}` : '',
           node.netboxRack ? `Rack: ${node.netboxRack}` : '',
           node.description || ''
@@ -102,6 +109,13 @@ export default function NodesLayer({
                     : 'drop-shadow-md group-hover:drop-shadow-lg'
                 }
                 ${isConnecting ? 'ring-4 ring-teal-400/50 rounded-full' : ''}
+                ${
+                  !isSelected && !isHighlighted && hasZbxAlert
+                    ? isZbxCritical
+                      ? 'ring-2 ring-red-500 bg-red-500/15 rounded-xl shadow-[0_0_16px_rgba(239,68,68,0.45)]'
+                      : 'ring-2 ring-amber-400 bg-amber-500/15 rounded-xl shadow-[0_0_14px_rgba(245,158,11,0.35)]'
+                    : ''
+                }
               `}
             >
               <Icon />
@@ -126,6 +140,19 @@ export default function NodesLayer({
                 }`}
               />
             )}
+            {hasZbxAlert && (
+              <span
+                title={`Zabbix ${zbxInfo.severityLabel}: ${zbxInfo.triggerCount} active alert(s)`}
+                className={`absolute -bottom-1 -left-1 min-w-[16px] h-4 px-1 rounded-full border border-[#1e1e1e] text-[9px] font-bold flex items-center justify-center shadow z-40 ${
+                  isZbxCritical
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-amber-500 text-neutral-950'
+                }`}
+              >
+                {zbxInfo.triggerCount > 1 ? zbxInfo.triggerCount : '!'}
+              </span>
+            )}
+
             {showPingStatus && isPingDown && (
               <span
                 className="absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-[#1e1e1e] bg-red-500 shadow z-40"
@@ -155,8 +182,10 @@ export default function NodesLayer({
                     ? 'bg-blue-600 text-white'
                     : isRemotePeer
                     ? 'bg-cyan-950/90 text-cyan-200 border border-cyan-500/40'
-                    : showPingStatus && isPingDown
+                    : isZbxCritical || (showPingStatus && isPingDown)
                     ? 'bg-red-950/90 text-red-200 border border-red-500/45'
+                    : hasZbxAlert
+                    ? 'bg-amber-950/90 text-amber-200 border border-amber-500/45'
                     : 'bg-neutral-800/85 text-neutral-300'
                 }`}
               >
@@ -183,6 +212,19 @@ export default function NodesLayer({
                         : 'UP'
                       : 'DOWN'}
                   </span>
+                </div>
+              )}
+
+              {hasZbxAlert && (
+                <div
+                  title={zbxInfo.triggers?.map((t) => t.description).join(' | ')}
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold uppercase tracking-wide border shadow ${
+                    isZbxCritical
+                      ? 'bg-red-950/95 text-red-200 border-red-500/60'
+                      : 'bg-amber-950/95 text-amber-200 border-amber-500/55'
+                  }`}
+                >
+                  <span>ZBX: {zbxInfo.severityLabel}</span>
                 </div>
               )}
 
