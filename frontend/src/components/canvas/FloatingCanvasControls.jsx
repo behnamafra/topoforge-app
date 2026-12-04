@@ -40,7 +40,8 @@ export default function FloatingCanvasControls({
     linkBadges: true,
     zones: true,
     annotations: true,
-    netboxBadges: true
+    netboxBadges: true,
+    pingStatus: true
   },
   onToggleLayer,
   onResetLayers
@@ -68,7 +69,8 @@ export default function FloatingCanvasControls({
     { key: 'linkBadges', label: 'Link Labels & Capacity' },
     { key: 'zones', label: 'Zone Boxes' },
     { key: 'annotations', label: 'Text Annotations' },
-    { key: 'netboxBadges', label: 'NetBox Status & Links' }
+    { key: 'netboxBadges', label: 'NetBox Status & Links' },
+    { key: 'pingStatus', label: 'Live Ping & Latency' }
   ];
   const activeCount = layerItems.filter((item) => layerVisibility[item.key]).length;
   const hasHiddenLayers = activeCount < layerItems.length;

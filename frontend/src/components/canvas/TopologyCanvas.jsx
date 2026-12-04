@@ -6,6 +6,7 @@ import NodesLayer from './NodesLayer';
 import AnnotationsLayer from './AnnotationsLayer';
 import FloatingCanvasControls from './FloatingCanvasControls';
 import CanvasContextMenu from './CanvasContextMenu';
+import PingBandwidthWidget from './PingBandwidthWidget';
 
 export default function TopologyCanvas({
   canvasWrapperRef,
@@ -37,7 +38,8 @@ export default function TopologyCanvas({
     linkBadges: true,
     zones: true,
     annotations: true,
-    netboxBadges: true
+    netboxBadges: true,
+    pingStatus: true
   },
   onDragOver,
   onDrop,
@@ -79,6 +81,12 @@ export default function TopologyCanvas({
   onRedo,
   onToggleLayer,
   onResetLayers,
+  pingStatuses = {},
+  pingSummary = null,
+  pingConfig = { enabled: true, intervalSec: 30, probeMode: 'auto' },
+  pingRunning = false,
+  onRunPingNow,
+  onUpdatePingConfig,
   onClearSelections
 }) {
   const [contextMenu, setContextMenu] = useState(null);
@@ -192,6 +200,8 @@ export default function TopologyCanvas({
             mode={mode}
             isDragging={isDragging}
             showNetboxBadges={layerVisibility.netboxBadges}
+            showPingStatus={layerVisibility.pingStatus !== false}
+            pingStatuses={pingStatuses}
             onNodePointerDown={onNodePointerDown}
             onNodePointerUp={onNodePointerUp}
             onNodeDoubleClick={onNodeDoubleClick}
@@ -387,6 +397,18 @@ export default function TopologyCanvas({
           </button>
         </div>
       )}
+
+      <PingBandwidthWidget
+        isAdmin={isAdmin}
+        activeNodes={nodes}
+        activeLinks={links}
+        pingStatuses={pingStatuses}
+        pingSummary={pingSummary}
+        pingConfig={pingConfig}
+        pingRunning={pingRunning}
+        onRunPingNow={onRunPingNow}
+        onUpdatePingConfig={onUpdatePingConfig}
+      />
 
       <FloatingCanvasControls
         isAdmin={isAdmin}

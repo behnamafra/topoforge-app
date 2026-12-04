@@ -115,6 +115,7 @@ ensureColumn('links', 'netboxCableId', 'INTEGER DEFAULT NULL');
 ensureColumn('links', 'lineStyle', "TEXT DEFAULT 'straight'");
 ensureColumn('links', 'color', "TEXT DEFAULT ''");
 ensureColumn('links', 'dashStyle', "TEXT DEFAULT 'solid'");
+ensureColumn('links', 'usedBandwidth', "TEXT DEFAULT ''");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS audit_logs (

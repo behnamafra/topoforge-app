@@ -3,6 +3,7 @@ import { X, Trash2, Link as LinkIcon } from 'lucide-react';
 import { CAPACITY_PRESETS, LINK_COLORS } from '../../constants/topology';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 import PortSelectInput from './PortSelectInput';
+import { parseBandwidthToMbps } from '../../utils/bandwidth';
 
 const LINE_STYLE_OPTIONS = [
   {
@@ -258,6 +259,34 @@ export default function LinkModal({
             </div>
 
             <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-medium text-neutral-400">
+                  Used Bandwidth / Current Traffic (Optional)
+                </label>
+                {(() => {
+                  const capM = parseBandwidthToMbps(link.capacity);
+                  const usedM = parseBandwidthToMbps(link.usedBandwidth);
+                  if (capM > 0 && usedM > 0) {
+                    const pct = Math.round((usedM / capM) * 1000) / 10;
+                    return (
+                      <span className="text-[11px] font-mono text-cyan-300 font-semibold">
+                        {pct}% utilized
+                      </span>
+                    );
+                  }
+                  return null;
+                })()}
+              </div>
+              <input
+                type="text"
+                placeholder="e.g., 2.5G, 450M"
+                value={link.usedBandwidth || ''}
+                onChange={(e) => onChange({ ...link, usedBandwidth: e.target.value })}
+                className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-cyan-500"
+              />
+            </div>
+
+            <div>
               <label className="block text-xs font-medium text-neutral-400 mb-1">
                 {link.type === 'port-channel' ? 'Port-Channel ID / Label' : 'Link Label / Note'}
               </label>
@@ -332,6 +361,12 @@ export default function LinkModal({
                 <span className="text-neutral-400">Capacity</span>
                 <span className="text-blue-300 font-semibold">{link.capacity || '—'}</span>
               </div>
+              {link.usedBandwidth && (
+                <div className="flex justify-between">
+                  <span className="text-neutral-400">Used Bandwidth</span>
+                  <span className="text-cyan-300 font-semibold">{link.usedBandwidth}</span>
+                </div>
+              )}
               {link.label && (
                 <div className="flex justify-between">
                   <span className="text-neutral-400">Label</span>

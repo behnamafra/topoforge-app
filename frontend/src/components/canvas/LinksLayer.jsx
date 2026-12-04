@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pencil, Eye, Trash2 } from 'lucide-react';
 import { NODE_CENTER_OFFSET, LINK_COLORS, resolveLinkStrokeColor, resolveLinkDashArray } from '../../constants/topology';
 import { buildParallelLinkMap, computeLinkGeometry } from '../../utils/linkGeometry';
+import { parseBandwidthToMbps } from '../../utils/bandwidth';
 
 export default function LinksLayer({
   links,
@@ -73,7 +74,18 @@ export default function LinksLayer({
 
           const centerParts = [];
           if (link.label) centerParts.push(link.label);
-          if (link.capacity) centerParts.push(link.capacity);
+          if (link.capacity) {
+            const capM = parseBandwidthToMbps(link.capacity);
+            const usedM = parseBandwidthToMbps(link.usedBandwidth);
+            if (capM > 0 && usedM > 0) {
+              const pct = Math.round((usedM / capM) * 100);
+              centerParts.push(`${link.capacity} (${pct}%)`);
+            } else {
+              centerParts.push(link.capacity);
+            }
+          } else if (link.usedBandwidth) {
+            centerParts.push(`${link.usedBandwidth} used`);
+          }
           const centerBadgeText = centerParts.join(' • ');
 
           return (

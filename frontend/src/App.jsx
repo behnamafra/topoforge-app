@@ -12,6 +12,7 @@ import {
   ZOOM_STEP
 } from './constants/topology';
 import { useAuth } from './hooks/useAuth';
+import { apiFetch } from './api/client';
 import { useTopology } from './hooks/useTopology';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { computeAutoLayout } from './utils/autoLayout';
@@ -41,7 +42,8 @@ const DEFAULT_LAYER_VISIBILITY = {
   linkBadges: true,
   zones: true,
   annotations: true,
-  netboxBadges: true
+  netboxBadges: true,
+  pingStatus: true
 };
 
 function loadSavedLayerVisibility() {
@@ -1235,6 +1237,75 @@ export default function App() {
 
   const [sshSessions, setSshSessions] = useState([]);
   const [auditLogOpen, setAuditLogOpen] = useState(false);
+  const [pingStatuses, setPingStatuses] = useState({});
+  const [pingSummary, setPingSummary] = useState(null);
+  const [pingConfig, setPingConfig] = useState({ enabled: true, intervalSec: 30, probeMode: 'auto' });
+  const [pingRunning, setPingRunning] = useState(false);
+
+  const fetchPingSnapshot = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      const resp = await apiFetch('/ping/status');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data.statuses) setPingStatuses(data.statuses);
+      if (data.summary) setPingSummary(data.summary);
+      if (data.config) setPingConfig(data.config);
+      setPingRunning(Boolean(data.isRunning));
+    } catch (_) {}
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!currentUser) {
+      setPingStatuses({});
+      setPingSummary(null);
+      return;
+    }
+    fetchPingSnapshot();
+    const timer = setInterval(fetchPingSnapshot, 10000);
+    return () => clearInterval(timer);
+  }, [currentUser, fetchPingSnapshot]);
+
+  const handleRunPingNow = useCallback(async () => {
+    if (!isAdmin) return;
+    setPingRunning(true);
+    try {
+      const resp = await apiFetch('/ping/run', { method: 'POST' });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.statuses) setPingStatuses(data.statuses);
+        if (data.summary) setPingSummary(data.summary);
+        if (data.config) setPingConfig(data.config);
+        showToast('Live ping check completed');
+      }
+    } catch (_) {
+      showToast('Failed to run ping check');
+    } finally {
+      setPingRunning(false);
+    }
+  }, [isAdmin, showToast]);
+
+  const handleUpdatePingConfig = useCallback(
+    async (patch) => {
+      if (!isAdmin) return;
+      try {
+        const resp = await apiFetch('/ping/config', {
+          method: 'PUT',
+          body: JSON.stringify(patch)
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.statuses) setPingStatuses(data.statuses);
+          if (data.summary) setPingSummary(data.summary);
+          if (data.config) setPingConfig(data.config);
+          showToast('Ping monitor settings updated');
+        }
+      } catch (_) {
+        showToast('Failed to update ping monitor settings');
+      }
+    },
+    [isAdmin, showToast]
+  );
   const [activeSshSessionId, setActiveSshSessionId] = useState(null);
   const [isSshMinimized, setIsSshMinimized] = useState(false);
 
@@ -1783,6 +1854,12 @@ export default function App() {
           onOpenWebSsh={handleOpenWebSsh}
           onQuickUpdateLink={handleQuickUpdateLink}
           showToast={showToast}
+          pingStatuses={pingStatuses}
+          pingSummary={pingSummary}
+          pingConfig={pingConfig}
+          pingRunning={pingRunning}
+          onRunPingNow={handleRunPingNow}
+          onUpdatePingConfig={handleUpdatePingConfig}
           onClearSelections={clearAllSelections}
         />
       </div>

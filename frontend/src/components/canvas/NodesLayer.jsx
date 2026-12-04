@@ -13,6 +13,8 @@ export default function NodesLayer({
   mode,
   isDragging,
   showNetboxBadges = true,
+  showPingStatus = true,
+  pingStatuses = {},
   onNodePointerDown,
   onNodeContextMenu,
   onNodePointerUp,
@@ -39,11 +41,15 @@ export default function NodesLayer({
         const nbStatusStyle = node.netboxStatus
           ? NETBOX_STATUS_STYLES[node.netboxStatus.toLowerCase()]
           : null;
+        const pingInfo = !isRemotePeer ? pingStatuses[node.id] : null;
+        const isPingUp = pingInfo?.status === 'up';
+        const isPingDown = pingInfo?.status === 'down';
 
         const hoverTitle = [
           isRemotePeer ? `[Remote Peer → ${node.remoteSiteName || 'External Site'}]` : '',
           node.name,
-          nbStatusStyle ? `Status: ${nbStatusStyle.label}` : '',
+          nbStatusStyle ? `NetBox: ${nbStatusStyle.label}` : '',
+          pingInfo ? `Live Ping: ${pingInfo.status.toUpperCase()} (${pingInfo.method}${pingInfo.latencyMs !== null ? `, ${pingInfo.latencyMs} ms` : ''})` : '',
           node.netboxIp ? `IP: ${node.netboxIp}` : '',
           node.netboxRack ? `Rack: ${node.netboxRack}` : '',
           node.description || ''
@@ -108,6 +114,24 @@ export default function NodesLayer({
               />
             )}
 
+            {showPingStatus && pingInfo && (isPingUp || isPingDown) && (
+              <span
+                title={
+                  isPingUp
+                    ? `Online (${pingInfo.targetIp}) via ${pingInfo.method} • ${pingInfo.latencyMs} ms`
+                    : `Offline (${pingInfo.targetIp}) • ${pingInfo.error || 'Unreachable'}`
+                }
+                className={`absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-[#1e1e1e] shadow z-40 ${
+                  isPingUp ? 'bg-emerald-400' : 'bg-red-500 animate-ping'
+                }`}
+              />
+            )}
+            {showPingStatus && isPingDown && (
+              <span
+                className="absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-[#1e1e1e] bg-red-500 shadow z-40"
+              />
+            )}
+
             {showNetboxBadges && node.url && (
               <button
                 onPointerDown={(e) => {
@@ -131,11 +155,36 @@ export default function NodesLayer({
                     ? 'bg-blue-600 text-white'
                     : isRemotePeer
                     ? 'bg-cyan-950/90 text-cyan-200 border border-cyan-500/40'
+                    : showPingStatus && isPingDown
+                    ? 'bg-red-950/90 text-red-200 border border-red-500/45'
                     : 'bg-neutral-800/85 text-neutral-300'
                 }`}
               >
                 {node.name}
               </div>
+
+              {showPingStatus && pingInfo && (isPingUp || isPingDown) && (
+                <div
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9.5px] font-mono font-semibold border shadow ${
+                    isPingUp
+                      ? 'bg-emerald-950/90 text-emerald-300 border-emerald-500/40'
+                      : 'bg-red-950/95 text-red-300 border-red-500/50'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isPingUp ? 'bg-emerald-400' : 'bg-red-500'
+                    }`}
+                  />
+                  <span>
+                    {isPingUp
+                      ? pingInfo.latencyMs !== null
+                        ? `${pingInfo.latencyMs < 1 ? '<1' : pingInfo.latencyMs} ms`
+                        : 'UP'
+                      : 'DOWN'}
+                  </span>
+                </div>
+              )}
 
               {isRemotePeer && (
                 <button
