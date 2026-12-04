@@ -26,6 +26,7 @@ import {
   Info,
   History
 } from 'lucide-react';
+import pkg from '../../../package.json';
 
 export default function Navbar({
   currentUser,
@@ -440,14 +441,9 @@ export default function Navbar({
                   <Info className="w-3 h-3" />
                   <span>About</span>
                 </button>
-                <a
-                  href="https://github.com/behnamafra"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-neutral-300 hover:text-blue-400 font-medium transition-colors"
-                >
-                  By Behnam Afrasiyabi
-                </a>
+                <span className="px-1.5 py-0.5 rounded bg-[#18181b] border border-neutral-800 font-mono text-[10px] text-neutral-400">
+                  v{pkg.version}
+                </span>
               </div>
             </div>
           )}
