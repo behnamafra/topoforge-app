@@ -16,6 +16,7 @@ import { useTopology } from './hooks/useTopology';
 import { useUndoRedo } from './hooks/useUndoRedo';
 import { computeAutoLayout } from './utils/autoLayout';
 import WebSshModal from './components/modals/WebSshModal';
+import AuditLogModal from './components/modals/AuditLogModal';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
@@ -1233,6 +1234,7 @@ export default function App() {
   );
 
   const [sshSessions, setSshSessions] = useState([]);
+  const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [activeSshSessionId, setActiveSshSessionId] = useState(null);
   const [isSshMinimized, setIsSshMinimized] = useState(false);
 
@@ -1636,6 +1638,7 @@ export default function App() {
         onToggleLayer={handleToggleLayer}
         onResetLayers={handleResetLayers}
         onOpenUsers={() => setShowUsersModal(true)}
+        onOpenAuditLog={() => setAuditLogOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -2023,6 +2026,12 @@ export default function App() {
         onCloseSession={handleCloseSshSession}
         onCloseAll={handleCloseAllSshSessions}
         onToggleMinimize={setIsSshMinimized}
+        onToast={showToast}
+      />
+
+          <AuditLogModal
+        isOpen={auditLogOpen}
+        onClose={() => setAuditLogOpen(false)}
         onToast={showToast}
       />
 

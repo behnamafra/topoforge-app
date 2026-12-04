@@ -3,6 +3,7 @@ const { WebSocketServer } = require('ws');
 const { Client: SshClient } = require('ssh2');
 const { db } = require('../db/database');
 const { verifyToken } = require('../middleware/auth');
+const { recordAuditLog } = require('./auditLog.service');
 
 const SSH_ALGORITHMS = {
   kex: [
@@ -87,12 +88,18 @@ function attachSshWebSocketServer(httpServer) {
       return;
     }
 
+    const clientIp =
+      request.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+      request.headers['x-real-ip'] ||
+      request.socket?.remoteAddress ||
+      '';
     wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit('connection', ws, request, dbUser);
+      wss.emit('connection', ws, request, dbUser, clientIp);
     });
   });
 
-  wss.on('connection', (ws, _request, user) => {
+  wss.on('connection', (ws, _request, user, clientIp = '') => {
+    let activeTarget = null;
     let sshConn = null;
     let sshStream = null;
     let isClosing = false;
@@ -166,6 +173,16 @@ function attachSshWebSocketServer(httpServer) {
               }
 
               sshStream = stream;
+              activeTarget = `${username}@${host}:${port}`;
+              recordAuditLog({
+                username: user.username,
+                userRole: user.role,
+                ipAddress: clientIp,
+                category: 'ssh',
+                action: 'SSH_CONNECT',
+                targetName: activeTarget,
+                details: `Opened Web-SSH session to ${activeTarget}`
+              });
               sendJson(ws, {
                 type: 'status',
                 status: 'connected',
@@ -206,6 +223,15 @@ function attachSshWebSocketServer(httpServer) {
         });
 
         conn.on('error', (err) => {
+          recordAuditLog({
+            username: user.username,
+            userRole: user.role,
+            ipAddress: clientIp,
+            category: 'ssh',
+            action: 'SSH_FAILED',
+            targetName: `${username}@${host}:${port}`,
+            details: `Web-SSH error: ${err.message || 'Connection failed'}`
+          });
           sendJson(ws, {
             type: 'error',
             message: err.message || 'SSH connection failed.'
@@ -214,6 +240,18 @@ function attachSshWebSocketServer(httpServer) {
         });
 
         conn.on('close', () => {
+          if (activeTarget) {
+            recordAuditLog({
+              username: user.username,
+              userRole: user.role,
+              ipAddress: clientIp,
+              category: 'ssh',
+              action: 'SSH_DISCONNECT',
+              targetName: activeTarget,
+              details: `Closed Web-SSH session to ${activeTarget}`
+            });
+            activeTarget = null;
+          }
           if (!isClosing) {
             sendJson(ws, {
               type: 'status',

@@ -23,7 +23,8 @@ import {
   Check,
   X,
   ExternalLink,
-  Info
+  Info,
+  History
 } from 'lucide-react';
 
 export default function Navbar({
@@ -50,6 +51,7 @@ export default function Navbar({
   onExportJson,
   onImportJsonFile,
   onOpenUsers,
+  onOpenAuditLog,
   onLogout
 }) {
   const [siteMenuOpen, setSiteMenuOpen] = useState(false);
@@ -399,6 +401,19 @@ export default function Navbar({
                 >
                   <Users className="w-4 h-4 text-blue-400" />
                   <span>Manage Users & Roles</span>
+                </button>
+              )}
+
+              {isAdmin && (
+                <button
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onOpenAuditLog?.();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5"
+                >
+                  <History className="w-4 h-4 text-emerald-400" />
+                  <span>Audit Log & History</span>
                 </button>
               )}
 

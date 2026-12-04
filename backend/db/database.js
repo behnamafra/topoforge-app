@@ -116,4 +116,21 @@ ensureColumn('links', 'lineStyle', "TEXT DEFAULT 'straight'");
 ensureColumn('links', 'color', "TEXT DEFAULT ''");
 ensureColumn('links', 'dashStyle', "TEXT DEFAULT 'solid'");
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    createdAt INTEGER NOT NULL,
+    username TEXT NOT NULL,
+    userRole TEXT DEFAULT '',
+    ipAddress TEXT DEFAULT '',
+    category TEXT NOT NULL,
+    action TEXT NOT NULL,
+    targetName TEXT DEFAULT '',
+    siteName TEXT DEFAULT '',
+    details TEXT DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_createdAt ON audit_logs(createdAt DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_logs_category ON audit_logs(category);
+`);
+
 module.exports = { db, ensureColumn };

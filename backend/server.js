@@ -14,6 +14,8 @@ const authRoutes = require('./routes/auth.routes');
 const usersRoutes = require('./routes/users.routes');
 const topologyRoutes = require('./routes/topology.routes');
 const netboxRoutes = require('./routes/netbox.routes');
+const auditRoutes = require('./routes/audit.routes');
+const { auditMiddleware } = require('./services/auditLog.service');
 const { registerModules } = require('./modules');
 const { attachSshWebSocketServer } = require('./services/sshTerminal.service');
 
@@ -22,8 +24,10 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
 // 4. Mount core API routes
+app.use(auditMiddleware);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
+app.use('/api/audit-logs', auditRoutes);
 app.use('/api/netbox', netboxRoutes);
 app.use('/api', topologyRoutes);
 
