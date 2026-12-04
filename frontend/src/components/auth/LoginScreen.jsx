@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Network, Lock, AlertCircle } from 'lucide-react';
-import pkg from '../../../package.json';
 
 export default function LoginScreen({ onLogin, error, submitting }) {
   const [username, setUsername] = useState('');
@@ -71,15 +70,12 @@ export default function LoginScreen({ onLogin, error, submitting }) {
           </button>
         </form>
 
-        <div className="mt-6 pt-4 border-t border-neutral-800/80 flex items-center justify-between text-[11px] text-neutral-500">
+        <div className="mt-6 pt-4 border-t border-neutral-800/80 text-center text-[11px] text-neutral-500">
           <span>
             Engineered by{' '}
             <span className="text-neutral-300 font-medium">
               Behnam Afrasiyabi
             </span>
-          </span>
-          <span className="px-2 py-0.5 rounded-md bg-[#18181b] border border-neutral-800 font-mono text-[10px] text-neutral-400">
-            v{pkg.version}
           </span>
         </div>
       </div>
