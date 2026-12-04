@@ -1,7 +1,7 @@
 {
   "name": "topoforge",
   "private": true,
-  "version": "1.0.0",
+  "version": "6.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

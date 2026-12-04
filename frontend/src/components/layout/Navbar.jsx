@@ -463,7 +463,12 @@ export default function Navbar({
                   <Network className="w-4 h-4 text-blue-400" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold tracking-wider text-white">TOPOFORGE</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-bold tracking-wider text-white">TOPOFORGE</h3>
+                    <span className="px-1.5 py-0.5 rounded bg-[#252529] border border-neutral-700 font-mono text-[10px] text-blue-300">
+                      v{pkg.version}
+                    </span>
+                  </div>
                   <p className="text-[11px] text-neutral-400">Network Topology & Live Operations Platform</p>
                 </div>
               </div>
