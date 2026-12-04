@@ -1,6 +1,6 @@
 {
   "name": "topoforge-backend",
-  "version": "6.6.0",
+  "version": "6.6.1",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"

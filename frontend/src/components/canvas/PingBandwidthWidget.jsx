@@ -76,7 +76,7 @@ export default function PingBandwidthWidget({
     <div
       ref={panelRef}
       onPointerDown={(e) => e.stopPropagation()}
-      className="absolute top-4 right-4 z-30"
+      className="absolute top-4 right-4 z-20"
     >
       {/* Compact Top-Right Telemetry Pill */}
       <button

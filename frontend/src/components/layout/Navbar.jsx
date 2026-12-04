@@ -84,7 +84,7 @@ export default function Navbar({
   }, []);
 
   return (
-    <header className="h-14 border-b border-neutral-800 bg-[#252526] flex items-center justify-between px-3.5 shrink-0 z-30 gap-3">
+    <header className="h-14 border-b border-neutral-800 bg-[#252526] flex items-center justify-between px-3.5 shrink-0 z-40 gap-3">
       {/* Left: Sidebar Toggle, Brand, Compact Site Switcher & Multi-Site Overview */}
       <div className="flex items-center gap-2.5 min-w-0">
         {isAdmin && (
