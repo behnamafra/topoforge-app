@@ -26,5 +26,6 @@
     "postcss": "^8.5.32",
     "tailwindcss": "^3.4.19",
     "vite": "^8.3.5"
-  }
+  },
+  "author": "Behnam Afrasiyabi <https://github.com/behnamafra>"
 }

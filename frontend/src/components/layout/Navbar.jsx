@@ -20,7 +20,10 @@ import {
   FileCode2,
   FileJson,
   Globe2,
-  Check
+  Check,
+  X,
+  ExternalLink,
+  Info
 } from 'lucide-react';
 
 export default function Navbar({
@@ -52,6 +55,7 @@ export default function Navbar({
   const [siteMenuOpen, setSiteMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
 
   const fileInputRef = useRef(null);
   const siteMenuRef = useRef(null);
@@ -88,10 +92,15 @@ export default function Navbar({
           </button>
         )}
 
-        <div className="flex items-center gap-2 text-blue-400 font-semibold tracking-wide shrink-0">
+        <button
+          type="button"
+          onClick={() => setAboutOpen(true)}
+          className="flex items-center gap-2 text-blue-400 hover:text-blue-300 font-semibold tracking-wide shrink-0 rounded-lg px-1.5 py-1 hover:bg-neutral-800/70 transition-colors"
+          title="About TopoForge"
+        >
           <Network className="w-5 h-5" />
           <span className="hidden sm:inline">TOPOFORGE</span>
-        </div>
+        </button>
 
         <div className="h-5 w-px bg-neutral-700 shrink-0" />
 
@@ -403,10 +412,87 @@ export default function Navbar({
                 <LogOut className="w-4 h-4" />
                 <span>Sign Out</span>
               </button>
+
+              <div className="mt-1.5 pt-1.5 px-3.5 border-t border-neutral-800 flex items-center justify-between text-[10px] text-neutral-500">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    setAboutOpen(true);
+                  }}
+                  className="hover:text-neutral-300 flex items-center gap-1 transition-colors"
+                >
+                  <Info className="w-3 h-3" />
+                  <span>About</span>
+                </button>
+                <a
+                  href="https://github.com/behnamafra"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-neutral-300 hover:text-blue-400 font-medium transition-colors"
+                >
+                  By Behnam Afrasiyabi
+                </a>
+              </div>
             </div>
           )}
         </div>
       </div>
+      {aboutOpen && (
+        <div
+          className="fixed inset-0 z-[150] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setAboutOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md bg-[#232326] border border-neutral-700/90 rounded-2xl shadow-2xl overflow-hidden text-neutral-200">
+            <div className="px-5 py-4 bg-[#1c1c1f] border-b border-neutral-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-blue-600/15 border border-blue-500/30 flex items-center justify-center">
+                  <Network className="w-4 h-4 text-blue-400" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold tracking-wider text-white">TOPOFORGE</h3>
+                  <p className="text-[11px] text-neutral-400">Network Topology & Live Operations Platform</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAboutOpen(false)}
+                className="p-1.5 text-neutral-400 hover:text-white hover:bg-neutral-800 rounded-lg transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <p className="text-neutral-300 leading-relaxed">
+                Full-stack interactive network diagramming, automated graph layout, NetBox synchronization, and multi-tab Web-SSH operations suite.
+              </p>
+
+              <div className="p-3.5 rounded-xl bg-[#18181b] border border-neutral-800 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-semibold">
+                    Engineered & Maintained By
+                  </div>
+                  <div className="text-sm font-semibold text-white mt-0.5">
+                    Behnam Afrasiyabi
+                  </div>
+                </div>
+                <a
+                  href="https://github.com/behnamafra/topoforge-app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 text-blue-300 border border-blue-500/30 font-medium transition-colors shrink-0"
+                >
+                  <span>GitHub</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

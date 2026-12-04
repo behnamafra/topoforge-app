@@ -69,6 +69,20 @@ export default function LoginScreen({ onLogin, error, submitting }) {
             {submitting ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
+
+        <div className="mt-6 pt-4 border-t border-neutral-800/80 text-center">
+          <p className="text-[11px] text-neutral-500">
+            Engineered by{' '}
+            <a
+              href="https://github.com/behnamafra"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-neutral-300 hover:text-blue-400 font-medium transition-colors"
+            >
+              Behnam Afrasiyabi
+            </a>
+          </p>
+        </div>
       </div>
     </div>
   );
