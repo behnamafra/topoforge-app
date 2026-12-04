@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Users, X, Plus, Shield, Eye, KeyRound, Trash2 } from 'lucide-react';
+import { Users, X, Plus, Shield, Eye, KeyRound, Trash2, Check } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 
 export default function UsersModal({
@@ -11,11 +11,17 @@ export default function UsersModal({
 }) {
   const [usersList, setUsersList] = useState([]);
   const [loading, setLoading] = useState(false);
+
+  // Create user states
   const [newUsername, setNewUsername] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserConfirmPassword, setNewUserConfirmPassword] = useState('');
   const [newUserRole, setNewUserRole] = useState('viewer');
+
+  // Password reset states
   const [resetPwUserId, setResetPwUserId] = useState(null);
   const [resetPwValue, setResetPwValue] = useState('');
+  const [resetPwConfirmValue, setResetPwConfirmValue] = useState('');
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -35,22 +41,42 @@ export default function UsersModal({
     if (isOpen) {
       setResetPwUserId(null);
       setResetPwValue('');
+      setResetPwConfirmValue('');
+      setNewUserConfirmPassword('');
       loadUsers();
     }
   }, [isOpen, loadUsers]);
 
   if (!isOpen) return null;
 
+  const newPwMismatch =
+    newUserConfirmPassword.length > 0 && newUserPassword !== newUserConfirmPassword;
+  const newPwMatched =
+    newUserPassword.length >= 4 && newUserPassword === newUserConfirmPassword;
+
+  const resetPwMismatch =
+    resetPwConfirmValue.length > 0 && resetPwValue !== resetPwConfirmValue;
+  const resetPwMatched =
+    resetPwValue.trim().length >= 4 && resetPwValue === resetPwConfirmValue;
+
   const handleCreateUser = async (e) => {
     e.preventDefault();
     const uname = newUsername.trim();
     if (uname.length < 2) return showToast('Username must be at least 2 characters');
     if (newUserPassword.length < 4) return showToast('Password must be at least 4 characters');
+    if (newUserPassword !== newUserConfirmPassword) {
+      return showToast('Passwords do not match');
+    }
 
     try {
       const resp = await apiFetch('/users', {
         method: 'POST',
-        body: JSON.stringify({ username: uname, password: newUserPassword, role: newUserRole })
+        body: JSON.stringify({
+          username: uname,
+          password: newUserPassword,
+          confirmPassword: newUserConfirmPassword,
+          role: newUserRole
+        })
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Could not create user');
@@ -58,6 +84,7 @@ export default function UsersModal({
       setUsersList((prev) => [...prev, data.user]);
       setNewUsername('');
       setNewUserPassword('');
+      setNewUserConfirmPassword('');
       setNewUserRole('viewer');
       showToast(`Created ${data.user.role} account "${data.user.username}"`);
     } catch (err) {
@@ -92,17 +119,25 @@ export default function UsersModal({
     if (resetPwValue.trim().length < 4) {
       return showToast('Password must be at least 4 characters');
     }
+    if (resetPwValue !== resetPwConfirmValue) {
+      return showToast('New password and confirmation do not match');
+    }
+
     try {
       const resp = await apiFetch(`/users/${userId}`, {
         method: 'PUT',
-        body: JSON.stringify({ password: resetPwValue })
+        body: JSON.stringify({
+          password: resetPwValue,
+          confirmPassword: resetPwConfirmValue
+        })
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Could not update password');
 
       setResetPwUserId(null);
       setResetPwValue('');
-      showToast('Password updated');
+      setResetPwConfirmValue('');
+      showToast('Password updated successfully');
     } catch (err) {
       showToast(err.message);
     }
@@ -148,47 +183,74 @@ export default function UsersModal({
         <div className="p-6 space-y-5 overflow-y-auto">
           <form
             onSubmit={handleCreateUser}
-            className="p-4 bg-[#1e1e1e] border border-neutral-800 rounded-xl grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+            className="p-4 bg-[#1e1e1e] border border-neutral-800 rounded-xl space-y-3"
           >
-            <div>
-              <label className="block text-[11px] text-neutral-400 mb-1">Username</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. noc_viewer"
-                value={newUsername}
-                onChange={(e) => setNewUsername(e.target.value)}
-                className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] text-neutral-400 mb-1">Username</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. noc_viewer"
+                  value={newUsername}
+                  onChange={(e) => setNewUsername(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-neutral-400 mb-1">Role</label>
+                <select
+                  value={newUserRole}
+                  onChange={(e) => setNewUserRole(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
+                >
+                  <option value="viewer">Viewer (Read-Only)</option>
+                  <option value="admin">Admin (Full Access)</option>
+                </select>
+              </div>
             </div>
-            <div>
-              <label className="block text-[11px] text-neutral-400 mb-1">Password</label>
-              <input
-                type="password"
-                required
-                placeholder="Min 4 chars"
-                value={newUserPassword}
-                onChange={(e) => setNewUserPassword(e.target.value)}
-                className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-neutral-400 mb-1">Role</label>
-              <select
-                value={newUserRole}
-                onChange={(e) => setNewUserRole(e.target.value)}
-                className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div>
+                <label className="block text-[11px] text-neutral-400 mb-1">Password</label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Min 4 chars"
+                  value={newUserPassword}
+                  onChange={(e) => setNewUserPassword(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-neutral-400 mb-1 flex items-center justify-between">
+                  <span>Confirm Password</span>
+                  {newPwMismatch && <span className="text-[10px] text-red-400">Mismatch</span>}
+                  {newPwMatched && <span className="text-[10px] text-emerald-400">Matched</span>}
+                </label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Re-enter password"
+                  value={newUserConfirmPassword}
+                  onChange={(e) => setNewUserConfirmPassword(e.target.value)}
+                  className={`w-full px-3 py-2 bg-neutral-900 border rounded-lg text-xs text-white focus:outline-none ${
+                    newPwMismatch
+                      ? 'border-red-500/70 focus:border-red-500'
+                      : newPwMatched
+                      ? 'border-emerald-500/60 focus:border-emerald-500'
+                      : 'border-neutral-700 focus:border-blue-500'
+                  }`}
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={newPwMismatch}
+                className="py-2 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1.5"
               >
-                <option value="viewer">Viewer (Read-Only)</option>
-                <option value="admin">Admin (Full Access)</option>
-              </select>
+                <Plus className="w-3.5 h-3.5" /> Add User
+              </button>
             </div>
-            <button
-              type="submit"
-              className="py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" /> Add User
-            </button>
           </form>
 
           <div className="space-y-2">
@@ -198,7 +260,7 @@ export default function UsersModal({
               usersList.map((u) => (
                 <div
                   key={u.id}
-                  className="flex flex-wrap items-center justify-between gap-2 p-3.5 bg-[#1e1e1e] border border-neutral-800 rounded-xl"
+                  className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 bg-[#1e1e1e] border border-neutral-800 rounded-xl"
                 >
                   <div className="flex items-center gap-2.5">
                     {u.role === 'admin' ? (
@@ -225,27 +287,68 @@ export default function UsersModal({
 
                   <div className="flex items-center gap-2">
                     {resetPwUserId === u.id ? (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <input
                           type="password"
                           autoFocus
                           placeholder="New password"
                           value={resetPwValue}
                           onChange={(e) => setResetPwValue(e.target.value)}
-                          className="px-2.5 py-1 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white w-32 focus:outline-none focus:border-blue-500"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleResetPassword(u.id);
+                            if (e.key === 'Escape') {
+                              setResetPwUserId(null);
+                              setResetPwValue('');
+                              setResetPwConfirmValue('');
+                            }
+                          }}
+                          className="px-2.5 py-1 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white w-28 sm:w-32 focus:outline-none focus:border-blue-500"
+                        />
+                        <input
+                          type="password"
+                          placeholder="Confirm password"
+                          value={resetPwConfirmValue}
+                          onChange={(e) => setResetPwConfirmValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleResetPassword(u.id);
+                            if (e.key === 'Escape') {
+                              setResetPwUserId(null);
+                              setResetPwValue('');
+                              setResetPwConfirmValue('');
+                            }
+                          }}
+                          title={resetPwMismatch ? 'Passwords do not match' : 'Confirm new password'}
+                          className={`px-2.5 py-1 bg-neutral-900 border rounded-lg text-xs text-white w-28 sm:w-32 focus:outline-none ${
+                            resetPwMismatch
+                              ? 'border-red-500/80 focus:border-red-500'
+                              : resetPwMatched
+                              ? 'border-emerald-500/70 focus:border-emerald-500'
+                              : 'border-neutral-700 focus:border-blue-500'
+                          }`}
                         />
                         <button
+                          type="button"
                           onClick={() => handleResetPassword(u.id)}
-                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-medium"
+                          disabled={resetPwMismatch || resetPwValue.trim().length < 4}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white rounded-lg text-xs font-medium transition-colors"
+                          title={
+                            resetPwMismatch
+                              ? 'Passwords do not match'
+                              : 'Save new password'
+                          }
                         >
-                          Save
+                          <Check className="w-3 h-3" />
+                          <span>Save</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             setResetPwUserId(null);
                             setResetPwValue('');
+                            setResetPwConfirmValue('');
                           }}
                           className="p-1 text-neutral-400 hover:text-white"
+                          title="Cancel"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -268,6 +371,7 @@ export default function UsersModal({
                           onClick={() => {
                             setResetPwUserId(u.id);
                             setResetPwValue('');
+                            setResetPwConfirmValue('');
                           }}
                           className="p-1.5 bg-neutral-900 border border-neutral-700 hover:border-neutral-500 text-neutral-300 rounded-lg"
                           title="Change Password"

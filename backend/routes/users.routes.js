@@ -28,6 +28,9 @@ router.post('/', (req, res) => {
   if (!password || password.length < 4) {
     return res.status(400).json({ error: 'Password must be at least 4 characters' });
   }
+  if (req.body.confirmPassword !== undefined && req.body.confirmPassword !== password) {
+    return res.status(400).json({ error: 'Passwords do not match' });
+  }
 
   const existing = db.prepare('SELECT id FROM users WHERE LOWER(username) = LOWER(?)').get(username);
   if (existing) {
@@ -68,6 +71,9 @@ router.put('/:id', (req, res) => {
   if (newPassword && newPassword.trim().length > 0) {
     if (newPassword.length < 4) {
       return res.status(400).json({ error: 'Password must be at least 4 characters' });
+    }
+    if (req.body.confirmPassword !== undefined && req.body.confirmPassword !== newPassword) {
+      return res.status(400).json({ error: 'Passwords do not match' });
     }
     db.prepare('UPDATE users SET role = ?, passwordHash = ? WHERE id = ?').run(
       newRole,
