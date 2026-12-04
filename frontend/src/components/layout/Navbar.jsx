@@ -22,7 +22,6 @@ import {
   Globe2,
   Check,
   X,
-  ExternalLink,
   Info,
   History
 } from 'lucide-react';
@@ -486,24 +485,13 @@ export default function Navbar({
                 Full-stack interactive network diagramming, automated graph layout, NetBox synchronization, and multi-tab Web-SSH operations suite.
               </p>
 
-              <div className="p-3.5 rounded-xl bg-[#18181b] border border-neutral-800 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-semibold">
-                    Engineered & Maintained By
-                  </div>
-                  <div className="text-sm font-semibold text-white mt-0.5">
-                    Behnam Afrasiyabi
-                  </div>
+              <div className="p-3.5 rounded-xl bg-[#18181b] border border-neutral-800">
+                <div className="text-[10px] uppercase tracking-wider text-neutral-500 font-semibold">
+                  Engineered & Maintained By
                 </div>
-                <a
-                  href="https://github.com/behnamafra/topoforge-app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/15 hover:bg-blue-600/25 text-blue-300 border border-blue-500/30 font-medium transition-colors shrink-0"
-                >
-                  <span>GitHub</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                <div className="text-sm font-semibold text-white mt-0.5">
+                  Behnam Afrasiyabi
+                </div>
               </div>
             </div>
           </div>
