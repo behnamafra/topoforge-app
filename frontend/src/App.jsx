@@ -2023,6 +2023,7 @@ export default function App() {
           setSelectedNodeIds((prev) => prev.filter((nId) => nId !== id));
         }}
         onJumpToRemoteSite={handleJumpToRemoteSite}
+        onOpenWebSsh={handleOpenWebSsh}
         onClose={() => setEditingNode(null)}
       />
 

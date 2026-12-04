@@ -81,7 +81,7 @@ export default function CanvasContextMenu({
   if (!menu) return null;
 
   const menuWidth = menu.type === 'link' ? 256 : 232;
-  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 336 : 190;
+  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 336 : 225;
   const left = Math.min(menu.x, Math.max(12, window.innerWidth - menuWidth - 12));
   const top = Math.min(menu.y, Math.max(12, window.innerHeight - estimatedHeight - 12));
 
@@ -141,9 +141,9 @@ export default function CanvasContextMenu({
         </div>
 
         {/* Direct Management / Console Links */}
-        {(node.url || cleanHostIp || (isAdmin && !isRemotePeer)) && (
+        {(node.url || cleanHostIp || !isRemotePeer) && (
           <div className="py-1 border-t border-neutral-800">
-            {isAdmin && !isRemotePeer && (
+            {!isRemotePeer && (
               <button
                 type="button"
                 onClick={() => {

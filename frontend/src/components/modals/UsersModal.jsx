@@ -280,7 +280,7 @@ export default function UsersModal({
                       <div className="text-[11px] text-neutral-500">
                         {u.role === 'admin'
                           ? 'Can edit topologies & manage users'
-                          : 'Read-only topology viewer'}
+                          : 'Read-only topology & Web-SSH access'}
                       </div>
                     </div>
                   </div>

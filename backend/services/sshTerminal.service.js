@@ -82,7 +82,7 @@ function attachSshWebSocketServer(httpServer) {
       .prepare('SELECT id, username, role FROM users WHERE id = ?')
       .get(decoded.id);
 
-    if (!dbUser || dbUser.role !== 'admin') {
+    if (!dbUser) {
       socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;

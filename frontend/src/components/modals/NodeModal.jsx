@@ -5,6 +5,7 @@ import {
   ExternalLink,
   ArrowUpRight,
   Server,
+  Terminal,
   RefreshCw,
   Loader2,
   Search,
@@ -66,6 +67,7 @@ export default function NodeModal({
   onSave,
   onDelete,
   onJumpToRemoteSite,
+  onOpenWebSsh,
   onClose
 }) {
   const isNew = Boolean(node?.isNew);
@@ -766,6 +768,19 @@ export default function NodeModal({
 
             <div className="flex justify-between items-center pt-3 border-t border-neutral-800">
               <div className="flex gap-2">
+                {node.type !== 'remote_peer' && onOpenWebSsh && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetNode = node;
+                      onClose();
+                      onOpenWebSsh(targetNode);
+                    }}
+                    className="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/35 text-emerald-300 rounded-lg inline-flex items-center gap-1.5 font-medium"
+                  >
+                    <Terminal className="w-3.5 h-3.5" /> Web SSH
+                  </button>
+                )}
                 {node.url && (
                   <button
                     type="button"
