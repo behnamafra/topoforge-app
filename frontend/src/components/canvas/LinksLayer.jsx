@@ -87,7 +87,17 @@ export default function LinksLayer({
           const dashArray = resolveLinkDashArray(link.dashStyle);
 
           const centerParts = [];
-          if (link.label) centerParts.push(link.label);
+          const memberCount = isPortChannel
+            ? Math.max(
+                (link.sourceMemberPorts || '').split(',').map((s) => s.trim()).filter(Boolean).length,
+                (link.targetMemberPorts || '').split(',').map((s) => s.trim()).filter(Boolean).length
+              )
+            : 0;
+          if (link.label) {
+            centerParts.push(memberCount > 0 ? `${link.label} (${memberCount}x)` : link.label);
+          } else if (memberCount > 0) {
+            centerParts.push(`LAG (${memberCount}x)`);
+          }
           if (link.capacity) {
             const capM = parseBandwidthToMbps(link.capacity);
             const usedM = parseBandwidthToMbps(link.usedBandwidth);

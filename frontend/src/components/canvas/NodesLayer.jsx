@@ -59,7 +59,6 @@ export default function NodesLayer({
           hasZbxAlert ? `Zabbix [${zbxInfo.severityLabel.toUpperCase()}]: ${zbxInfo.triggers?.[0]?.description || 'Active trigger'}` : '',
           node.netboxIp ? `IP: ${node.netboxIp}` : '',
           node.netboxRack ? `Rack: ${node.netboxRack}` : '',
-          node.description || ''
         ]
           .filter(Boolean)
           .join(' • ');

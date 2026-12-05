@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   Globe2,
@@ -14,6 +14,8 @@ import {
   Layers
 } from 'lucide-react';
 import { resolveLinkStrokeColor, resolveLinkDashArray } from '../../constants/topology';
+import { apiFetch } from '../../api/client';
+const OVERVIEW_LAYOUT_STORAGE_KEY = 'topoforge_multisite_overview_layout';
 
 const CARD_WIDTH = 244;
 const CARD_HEIGHT = 136;
@@ -67,6 +69,17 @@ export default function MultiSiteOverviewModal({
   const [draggingCard, setDraggingCard] = useState(null);
   const [selectedEdgeKey, setSelectedEdgeKey] = useState(null);
   const [selectedSiteCardId, setSelectedSiteCardId] = useState(null);
+  const [layoutSavedBadge, setLayoutSavedBadge] = useState(false);
+  const saveTimerRef = useRef(null);
+  const persistOverviewLayout = useCallback((nextPositions, nextZoom) => {
+    try { localStorage.setItem(OVERVIEW_LAYOUT_STORAGE_KEY, JSON.stringify({ positions: nextPositions, zoom: nextZoom })); } catch (_) {}
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      apiFetch('/overview-layout', { method: 'PUT', body: JSON.stringify({ positions: nextPositions, zoom: nextZoom }) })
+        .then((r) => { if (r && r.ok) { setLayoutSavedBadge(true); setTimeout(() => setLayoutSavedBadge(false), 1800); } })
+        .catch(() => {});
+    }, 250);
+  }, []);
 
   // Build unified site list (including virtual external sites referenced by remote peers if any)
   const overviewGraph = useMemo(() => {
@@ -246,14 +259,28 @@ export default function MultiSiteOverviewModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setCardPositions((prev) => {
-      const defaults = computeInitialPositions(overviewGraph.allSites);
-      const merged = {};
-      overviewGraph.allSites.forEach((s) => {
-        merged[s.id] = prev[s.id] || defaults[s.id] || { x: 120, y: 120 };
+    let cancelled = false;
+    const applySaved = (savedPos = {}, savedZoom = null) => {
+      if (cancelled) return;
+      if (typeof savedZoom === 'number' && savedZoom >= 0.5 && savedZoom <= 1.6) setZoom(savedZoom);
+      setCardPositions((prev) => {
+        const defaults = computeInitialPositions(overviewGraph.allSites);
+        const merged = {};
+        overviewGraph.allSites.forEach((s) => { merged[s.id] = savedPos[s.id] || prev[s.id] || defaults[s.id] || { x: 120, y: 120 }; });
+        return merged;
       });
-      return merged;
-    });
+    };
+    try {
+      const raw = localStorage.getItem(OVERVIEW_LAYOUT_STORAGE_KEY);
+      if (raw) { const p = JSON.parse(raw); applySaved(p.positions || {}, p.zoom); } else applySaved({}, null);
+    } catch { applySaved({}, null); }
+    apiFetch('/overview-layout').then((r) => (r && r.ok ? r.json() : null)).then((d) => {
+      if (d && d.positions) {
+        applySaved(d.positions, d.zoom);
+        try { localStorage.setItem(OVERVIEW_LAYOUT_STORAGE_KEY, JSON.stringify({ positions: d.positions, zoom: d.zoom || 1 })); } catch (_) {}
+      }
+    }).catch(() => {});
+    return () => { cancelled = true; };
   }, [isOpen, overviewGraph.allSites]);
 
   useEffect(() => {
@@ -304,7 +331,7 @@ export default function MultiSiteOverviewModal({
   };
 
   const handlePointerUp = () => {
-    if (draggingCard) setDraggingCard(null);
+    if (draggingCard) { setDraggingCard(null); persistOverviewLayout(cardPositions, zoom); }
   };
 
   return (
@@ -339,6 +366,7 @@ export default function MultiSiteOverviewModal({
           </div>
 
           <div className="flex items-center gap-2">
+            {layoutSavedBadge && <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 text-[11px] text-emerald-300 font-medium">Layout Saved</span>}
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
@@ -353,7 +381,7 @@ export default function MultiSiteOverviewModal({
             <div className="flex items-center bg-[#1e1e1e] border border-neutral-800 rounded-lg p-1">
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.1).toFixed(2))))}
+                onClick={() => { const nz = Math.max(0.5, Number((zoom - 0.1).toFixed(2))); setZoom(nz); persistOverviewLayout(cardPositions, nz); }}
                 className="p-1 text-neutral-400 hover:text-white rounded"
                 title="Zoom Out"
               >
@@ -364,7 +392,7 @@ export default function MultiSiteOverviewModal({
               </span>
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.1).toFixed(2))))}
+                onClick={() => { const nz = Math.min(1.6, Number((zoom + 0.1).toFixed(2))); setZoom(nz); persistOverviewLayout(cardPositions, nz); }}
                 className="p-1 text-neutral-400 hover:text-white rounded"
                 title="Zoom In"
               >
@@ -372,10 +400,7 @@ export default function MultiSiteOverviewModal({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setZoom(1);
-                  setCardPositions(computeInitialPositions(overviewGraph.allSites));
-                }}
+                onClick={() => { const rp = computeInitialPositions(overviewGraph.allSites); setZoom(1); setCardPositions(rp); persistOverviewLayout(rp, 1); }}
                 className="p-1 text-cyan-400 hover:text-cyan-300 border-l border-neutral-800 ml-1 pl-1.5"
                 title="Reset Auto-Layout"
               >

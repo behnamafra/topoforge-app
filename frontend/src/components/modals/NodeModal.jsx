@@ -288,6 +288,9 @@ export default function NodeModal({
     return all.filter((rk) => !rk.siteId || String(rk.siteId) === String(nbSiteId));
   }, [nbMetadata, nbSiteId]);
 
+  const selectedRackObj = useMemo(() => (nbRackId ? siteRacks.find((rk) => String(rk.id) === String(nbRackId)) || null : null), [siteRacks, nbRackId]);
+  const selectedDeviceTypeObj = useMemo(() => (nbDeviceTypeId ? (nbMetadata?.deviceTypes || []).find((dt) => String(dt.id) === String(nbDeviceTypeId)) || null : null), [nbMetadata, nbDeviceTypeId]);
+
   if (!node) return null;
 
   const duplicateErrorMessage = localDuplicateError || nbNameCheck.duplicateMessage;
@@ -598,7 +601,7 @@ export default function NodeModal({
                               <option value="">— None —</option>
                               {siteRacks.map((rk) => (
                                 <option key={rk.id} value={rk.id}>
-                                  {rk.name}
+                                  {rk.uHeight ? (rk.name + ' (' + rk.freeU + 'U free / ' + rk.uHeight + 'U)') : rk.name}
                                 </option>
                               ))}
                             </select>
@@ -620,6 +623,30 @@ export default function NodeModal({
                             </select>
                           </div>
                         </div>
+
+                        {selectedRackObj && selectedRackObj.uHeight > 0 && (() => {
+                          const reqU = selectedDeviceTypeObj?.uHeight || 1;
+                          const bad = selectedRackObj.freeU < reqU;
+                          const pct = selectedRackObj.utilizationPct ?? 0;
+                          const txtCls = (bad || pct >= 95) ? 'text-red-400' : pct >= 75 ? 'text-amber-300' : 'text-emerald-400';
+                          const barCls = (bad || pct >= 95) ? 'bg-red-500' : pct >= 75 ? 'bg-amber-400' : 'bg-emerald-400';
+                          return (
+                            <div className="p-2.5 rounded-lg bg-neutral-900/90 border border-neutral-700/80 space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-neutral-300 font-medium">Rack Capacity: <strong className="text-white">{selectedRackObj.uHeight}U</strong></span>
+                                <span className={'font-mono font-semibold ' + txtCls}>{selectedRackObj.freeU}U Free ({100 - pct}%)</span>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-neutral-800 overflow-hidden">
+                                <div className={'h-full rounded-full transition-all ' + barCls} style={{ width: Math.min(100, pct) + '%' }} />
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] text-neutral-400">
+                                <span>Used: {selectedRackObj.usedU}U ({selectedRackObj.deviceCount} devices)</span>
+                                <span>Device requires: {reqU}U</span>
+                              </div>
+                              {bad && <div className="text-[10.5px] text-red-300 font-medium">Warning: Less than {reqU}U free in selected rack!</div>}
+                            </div>
+                          );
+                        })()}
 
                         <p className="text-[10.5px] text-cyan-300/80 flex items-center gap-1.5">
                           <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />

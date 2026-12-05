@@ -2,6 +2,7 @@ import { clearPortInterfaceCache } from '../components/modals/PortSelectInput';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import { generateId } from '../utils/id';
+const LAST_ACTIVE_SITE_KEY = 'topoforge_last_active_site_id';
 
 export function useTopology({ currentUser, isAdmin, showToast }) {
   const [sites, setSites] = useState([]);
@@ -11,6 +12,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
   const [annotations, setAnnotations] = useState([]);
 
   const [activeSiteId, setActiveSiteId] = useState(null);
+  useEffect(() => { if (activeSiteId) { try { localStorage.setItem(LAST_ACTIVE_SITE_KEY, activeSiteId); } catch (_) {} } }, [activeSiteId]);
   const [loading, setLoading] = useState(false);
 
   const [localNodePositions, setLocalNodePositions] = useState({});
@@ -68,6 +70,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
             lineStyle: 'straight',
             color: '',
             dashStyle: 'solid',
+            usedBandwidth: '',
+            sourceMemberPorts: '',
+            targetMemberPorts: '',
             ...l
           }))
         );
@@ -83,11 +88,12 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
             (requestedId && s.id === requestedId)
         );
 
-        if (matchedSite) {
-          setActiveSiteId(matchedSite.id);
-        } else if (sitesRes && sitesRes.length > 0) {
-          setActiveSiteId(sitesRes[0].id);
-        }
+        let savedLastSiteId = '';
+        try { savedLastSiteId = localStorage.getItem(LAST_ACTIVE_SITE_KEY) || ''; } catch (_) {}
+        const rememberedSite = !matchedSite && savedLastSiteId ? (sitesRes || []).find((s) => s.id === savedLastSiteId) : null;
+        if (matchedSite) setActiveSiteId(matchedSite.id);
+        else if (rememberedSite) setActiveSiteId(rememberedSite.id);
+        else if (sitesRes && sitesRes.length > 0) setActiveSiteId(sitesRes[0].id);
 
         const posMap = {};
         (nodesRes || []).forEach((n) => {
@@ -323,8 +329,10 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       const finalName = (peerModalData.name || 'Remote-Peer').trim();
 
       if (peerModalData.isNew) {
+        const targetPeerDev = peerModalData.remoteNodeId ? nodes.find((n) => n.id === peerModalData.remoteNodeId) : null;
         const peerNode = {
           id: generateId(),
+          netboxDeviceId: targetPeerDev?.netboxDeviceId || null,
           siteId: activeSiteId,
           type: 'remote_peer',
           name: finalName,
@@ -369,6 +377,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
             };
             const reciprocalPeer = {
               id: generateId(),
+              netboxDeviceId: localAnchor.netboxDeviceId || null,
               siteId: targetSiteObj.id,
               type: 'remote_peer',
               name: localAnchor.name,
@@ -420,7 +429,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         return peerNode.id;
       }
 
+      const editedTargetDev = peerModalData.remoteNodeId ? nodes.find((n) => n.id === peerModalData.remoteNodeId) : null;
       const updatedFields = {
+        netboxDeviceId: editedTargetDev?.netboxDeviceId || null,
         name: finalName,
         description: peerModalData.description || '',
         url: peerModalData.url || '',
@@ -455,7 +466,10 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         label: linkType === 'port-channel' ? `Po${poCount}` : '',
         lineStyle: 'straight',
         color: '',
-        dashStyle: 'solid'
+        dashStyle: 'solid',
+        usedBandwidth: '',
+        sourceMemberPorts: '',
+        targetMemberPorts: ''
       };
 
       setLinks((prev) => [...prev, link]);
@@ -481,15 +495,19 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         label: fields.label?.trim() || '',
         lineStyle: fields.lineStyle || 'straight',
         color: fields.color || '',
-        dashStyle: fields.dashStyle || 'solid'
+        dashStyle: fields.dashStyle || 'solid',
+        usedBandwidth: fields.usedBandwidth?.trim() || '',
+        sourceMemberPorts: fields.sourceMemberPorts?.trim() || '',
+        targetMemberPorts: fields.targetMemberPorts?.trim() || ''
       };
 
       setLinks((prev) => prev.map((l) => (l.id === linkId ? { ...l, ...clean } : l)));
 
-      const res = await apiFetch(`/links/${linkId}`, {
+      const rawResp = await apiFetch(`/links/${linkId}`, {
         method: 'PUT',
         body: JSON.stringify(clean)
       }).catch((err) => ({ error: err.message }));
+      const res = rawResp && typeof rawResp.json === 'function' ? await rawResp.json().catch(() => ({})) : rawResp;
 
       if (res?.netboxCableId !== undefined) {
         setLinks((prev) =>

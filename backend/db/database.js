@@ -136,4 +136,26 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_audit_logs_category ON audit_logs(category);
 `);
 
+
+// Backfill remote_peer netboxDeviceId from matching local devices for inter-site NetBox cable sync
+try {
+  db.exec(`
+    UPDATE nodes
+    SET netboxDeviceId = (
+      SELECT t.netboxDeviceId FROM nodes AS t
+      WHERE t.id = nodes.remoteNodeId AND t.netboxDeviceId IS NOT NULL
+    )
+    WHERE type = 'remote_peer' AND netboxDeviceId IS NULL AND remoteNodeId != '';
+
+    UPDATE nodes
+    SET netboxDeviceId = (
+      SELECT t.netboxDeviceId FROM nodes AS t
+      WHERE t.type != 'remote_peer' AND t.netboxDeviceId IS NOT NULL
+        AND LOWER(TRIM(t.name)) = LOWER(TRIM(nodes.name))
+      LIMIT 1
+    )
+    WHERE type = 'remote_peer' AND netboxDeviceId IS NULL;
+  `);
+} catch (_) {}
+
 module.exports = { db, ensureColumn };
