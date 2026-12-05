@@ -84,6 +84,8 @@ export default function NodeModal({
   const [nbRoleId, setNbRoleId] = useState('');
   const [nbDeviceTypeId, setNbDeviceTypeId] = useState('');
   const [nbRackId, setNbRackId] = useState('');
+  const [nbRackPosition, setNbRackPosition] = useState('');
+  const [nbRackFace, setNbRackFace] = useState('front');
   const [nbStatus, setNbStatus] = useState('active');
   const [deviceTypeFilter, setDeviceTypeFilter] = useState('');
 
@@ -134,6 +136,7 @@ export default function NodeModal({
 
     setDeviceTypeFilter('');
     setNbRackId('');
+    setNbRackPosition('');
     setNbStatus('active');
     setSubmitting(false);
 
@@ -310,6 +313,8 @@ export default function NodeModal({
         roleId: nbRoleId ? Number(nbRoleId) : null,
         deviceTypeId: nbDeviceTypeId ? Number(nbDeviceTypeId) : null,
         rackId: nbRackId ? Number(nbRackId) : null,
+        position: nbRackId && nbRackPosition ? Number(nbRackPosition) : null,
+        face: nbRackId && nbRackPosition ? (nbRackFace || 'front') : null,
         status: nbStatus || 'active'
       };
     }
@@ -317,6 +322,7 @@ export default function NodeModal({
     setSubmitting(true);
     try {
       await onSave(e, netboxPayload);
+      if (isNew && registerInNetbox) cachedNetboxMetadata = null;
     } finally {
       setSubmitting(false);
     }
@@ -523,6 +529,7 @@ export default function NodeModal({
                               onChange={(e) => {
                                 setNbSiteId(e.target.value);
                                 setNbRackId('');
+    setNbRackPosition('');
                               }}
                               className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
                             >
@@ -595,7 +602,7 @@ export default function NodeModal({
                             </label>
                             <select
                               value={nbRackId}
-                              onChange={(e) => setNbRackId(e.target.value)}
+                              onChange={(e) => { setNbRackId(e.target.value); setNbRackPosition(''); }}
                               className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
                             >
                               <option value="">— None —</option>
@@ -623,6 +630,54 @@ export default function NodeModal({
                             </select>
                           </div>
                         </div>
+
+                        {selectedRackObj && selectedRackObj.uHeight > 0 && (() => {
+                          const reqU = Math.max(1, Math.ceil(selectedDeviceTypeObj?.uHeight || 1));
+                          const occSet = new Set(selectedRackObj.occupiedUnits || []);
+                          const unitOptions = [];
+                          for (let u = 1; u <= selectedRackObj.uHeight; u++) {
+                            let blocked = u + reqU - 1 > selectedRackObj.uHeight;
+                            for (let k = u; !blocked && k < u + reqU; k++) {
+                              if (occSet.has(k)) blocked = true;
+                            }
+                            unitOptions.push({ u, blocked });
+                          }
+                          return (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                                  Rack Unit / Position (U)
+                                </label>
+                                <select
+                                  value={nbRackPosition}
+                                  onChange={(e) => setNbRackPosition(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
+                                >
+                                  <option value="">— Unmounted (No U) —</option>
+                                  {unitOptions.map(({ u, blocked }) => (
+                                    <option key={u} value={u} disabled={blocked}>
+                                      U{u}{reqU > 1 ? `–U${u + reqU - 1}` : ''}{blocked ? ' (Occupied)' : ''}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-medium text-neutral-400 mb-1">
+                                  Mount Face
+                                </label>
+                                <select
+                                  value={nbRackFace}
+                                  onChange={(e) => setNbRackFace(e.target.value)}
+                                  disabled={!nbRackPosition}
+                                  className="w-full px-2.5 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-xs disabled:opacity-50 focus:outline-none focus:border-cyan-500"
+                                >
+                                  <option value="front">Front</option>
+                                  <option value="rear">Rear</option>
+                                </select>
+                              </div>
+                            </div>
+                          );
+                        })()}
 
                         {selectedRackObj && selectedRackObj.uHeight > 0 && (() => {
                           const reqU = selectedDeviceTypeObj?.uHeight || 1;

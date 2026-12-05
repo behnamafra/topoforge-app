@@ -244,10 +244,14 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         : node;
 
       try {
-        const res = await apiFetch('/nodes', {
+        const rawRes = await apiFetch('/nodes', {
           method: 'POST',
           body: JSON.stringify(payload)
         });
+        const res = rawRes && typeof rawRes.json === 'function' ? await rawRes.json().catch(() => ({})) : rawRes;
+        if (rawRes && rawRes.ok === false) {
+          throw new Error(res?.error || 'Failed to add device');
+        }
 
         const finalNode = res?.node ? { ...node, ...res.node } : node;
         setNodes((prev) => [...prev, finalNode]);
