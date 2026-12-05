@@ -101,6 +101,8 @@ router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
         deviceTypeId: createInNetbox.deviceTypeId,
         status: createInNetbox.status || 'active',
         rackId: createInNetbox.rackId || null,
+        position: createInNetbox.position ?? createInNetbox.rackPosition ?? null,
+        face: createInNetbox.face || createInNetbox.rackFace || 'front',
         comments: finalDescription
       });
 

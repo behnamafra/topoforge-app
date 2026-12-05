@@ -636,6 +636,8 @@ async function createDeviceInNetbox({
   deviceTypeId,
   status = 'active',
   rackId = null,
+  position = null,
+  face = 'front',
   comments = ''
 }) {
   const cfg = getNetboxConfig();
@@ -669,6 +671,11 @@ async function createDeviceInNetbox({
   };
   if (rackId) {
     payload.rack = Number(rackId);
+    const posNum = position !== null && position !== '' && position !== undefined ? Number(position) : null;
+    if (posNum && Number.isFinite(posNum) && posNum > 0) {
+      payload.position = posNum;
+      payload.face = face === 'rear' ? 'rear' : 'front';
+    }
   }
   if (comments && String(comments).trim()) {
     payload.comments = String(comments).trim();
@@ -708,6 +715,8 @@ async function createDeviceInNetbox({
   if (modelName) descParts.push(`Model: ${modelName}`);
   if (primaryIp) descParts.push(`IP: ${primaryIp}`);
   if (rackName) descParts.push(`Rack: ${rackName}`);
+
+  clearNetboxMetadataCache();
 
   return {
     status: 'created',
@@ -772,12 +781,20 @@ async function fetchNetboxDeviceMetadata(forceRefresh = false) {
 
   const usedUByRackId = new Map();
   const devCountByRackId = new Map();
+  const occupiedUByRackId = new Map();
   for (const dev of rawDevices) {
     const rId = dev.rack?.id;
     if (!rId) continue;
     devCountByRackId.set(rId, (devCountByRackId.get(rId) || 0) + 1);
     const devU = Number(dev.device_type?.u_height) || 1;
     usedUByRackId.set(rId, (usedUByRackId.get(rId) || 0) + devU);
+    const devPos = Number(dev.position);
+    const devHeight = Math.max(1, Math.ceil(Number(dev.device_type?.u_height) || 1));
+    if (devPos > 0) {
+      if (!occupiedUByRackId.has(rId)) occupiedUByRackId.set(rId, new Set());
+      const occSet = occupiedUByRackId.get(rId);
+      for (let u = devPos; u < devPos + devHeight; u++) occSet.add(u);
+    }
   }
 
   const sites = rawSites
@@ -829,6 +846,7 @@ async function fetchNetboxDeviceMetadata(forceRefresh = false) {
         freeU,
         utilizationPct,
         deviceCount,
+        occupiedUnits: Array.from(occupiedUByRackId.get(rk.id) || []).sort((a, b) => a - b),
         display: rk.site?.name ? `${rk.name} (${rk.site.name})` : rk.name
       };
     })
