@@ -6,3 +6,6 @@ src_backup_*/
 *.db-wal
 .env
 *.log
+*.sqlite
+*.sqlite3
+*.tar.gz

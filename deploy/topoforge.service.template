@@ -1,0 +1,16 @@
+[Unit]
+Description=TopoForge Network Topology Backend
+After=network.target
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__APP_DIR__/backend
+ExecStart=__NODE_BIN__ __APP_DIR__/backend/server.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+Environment=PATH=__NODE_DIR__:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+[Install]
+WantedBy=multi-user.target
