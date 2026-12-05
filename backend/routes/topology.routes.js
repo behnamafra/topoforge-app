@@ -121,6 +121,13 @@ router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
         error: err.message || 'Failed to register device in NetBox.'
       });
     }
+  } else if (type === 'remote_peer') {
+    if (!finalNbDeviceId && remoteNodeId) {
+      const targetDev = db.prepare('SELECT netboxDeviceId FROM nodes WHERE id = ?').get(remoteNodeId);
+      if (targetDev?.netboxDeviceId) {
+        finalNbDeviceId = targetDev.netboxDeviceId;
+      }
+    }
   } else if (type !== 'remote_peer') {
     // Also prevent adding a device whose hostname already exists in NetBox
     try {
@@ -171,9 +178,14 @@ router.put('/nodes/:id', requireAuth, requireAdmin, (req, res) => {
   if (x !== undefined && y !== undefined) {
     db.prepare('UPDATE nodes SET x = ?, y = ? WHERE id = ?').run(x, y, req.params.id);
   } else if (remoteSiteName !== undefined || remoteSiteId !== undefined) {
+    let resolvedRemoteNbId = req.body.netboxDeviceId ?? null;
+    if (!resolvedRemoteNbId && remoteNodeId) {
+      const targetDev = db.prepare('SELECT netboxDeviceId FROM nodes WHERE id = ?').get(remoteNodeId);
+      if (targetDev?.netboxDeviceId) resolvedRemoteNbId = targetDev.netboxDeviceId;
+    }
     db.prepare(`
       UPDATE nodes
-      SET name = ?, description = ?, url = ?, remoteSiteId = ?, remoteSiteName = ?, remoteSiteSlug = ?, remoteNodeId = ?, remoteDeviceType = ?
+      SET name = ?, description = ?, url = ?, remoteSiteId = ?, remoteSiteName = ?, remoteSiteSlug = ?, remoteNodeId = ?, remoteDeviceType = ?, netboxDeviceId = ?
       WHERE id = ?
     `).run(
       name,
@@ -184,6 +196,7 @@ router.put('/nodes/:id', requireAuth, requireAdmin, (req, res) => {
       remoteSiteSlug || '',
       remoteNodeId || '',
       remoteDeviceType || 'router',
+      resolvedRemoteNbId,
       req.params.id
     );
   } else {
@@ -233,13 +246,15 @@ router.post('/links', requireAuth, requireAdmin, async (req, res) => {
     lineStyle = 'straight',
     color = '',
     dashStyle = 'solid',
-    usedBandwidth = ''
+    usedBandwidth = '',
+    sourceMemberPorts = '',
+    targetMemberPorts = ''
   } = req.body;
 
   db.prepare(`
-    INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth);
+    INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts);
 
   let finalCableId = netboxCableId;
   let netboxSync = { status: 'skipped' };
@@ -268,12 +283,14 @@ router.put('/links/:id', requireAuth, requireAdmin, async (req, res) => {
     lineStyle = 'straight',
     color = '',
     dashStyle = 'solid',
-    usedBandwidth = ''
+    usedBandwidth = '',
+    sourceMemberPorts = '',
+    targetMemberPorts = ''
   } = req.body;
 
   db.prepare(`
-    UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?, lineStyle = ?, color = ?, dashStyle = ?, usedBandwidth = ? WHERE id = ?
-  `).run(type, sourcePort, targetPort, capacity, label, lineStyle, color, dashStyle, usedBandwidth, req.params.id);
+    UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?, lineStyle = ?, color = ?, dashStyle = ?, usedBandwidth = ?, sourceMemberPorts = ?, targetMemberPorts = ? WHERE id = ?
+  `).run(type, sourcePort, targetPort, capacity, label, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts, req.params.id);
 
   const updatedLink = db.prepare('SELECT * FROM links WHERE id = ?').get(req.params.id);
   let finalCableId = updatedLink?.netboxCableId || null;
@@ -393,6 +410,33 @@ router.put('/annotations/:id', requireAuth, requireAdmin, (req, res) => {
 
 router.delete('/annotations/:id', requireAuth, requireAdmin, (req, res) => {
   db.prepare('DELETE FROM annotations WHERE id = ?').run(req.params.id);
+  res.json({ success: true });
+});
+
+// --- Multi-Site Overview Layout Persistence ---
+router.get('/overview-layout', requireAuth, (req, res) => {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'multisite_overview_layout'").get();
+  if (!row || !row.value) {
+    return res.json({ positions: {}, zoom: 1 });
+  }
+  try {
+    const parsed = JSON.parse(row.value);
+    res.json({
+      positions: parsed && typeof parsed.positions === 'object' ? parsed.positions : {},
+      zoom: typeof parsed.zoom === 'number' ? parsed.zoom : 1
+    });
+  } catch {
+    res.json({ positions: {}, zoom: 1 });
+  }
+});
+
+router.put('/overview-layout', requireAuth, requireAdmin, (req, res) => {
+  const positions = req.body && typeof req.body.positions === 'object' ? req.body.positions : {};
+  const zoom = typeof req.body?.zoom === 'number' ? req.body.zoom : 1;
+  db.prepare(`
+    INSERT INTO settings (key, value) VALUES ('multisite_overview_layout', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(JSON.stringify({ positions, zoom, updatedAt: Date.now() }));
   res.json({ success: true });
 });
 

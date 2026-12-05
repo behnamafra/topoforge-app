@@ -452,15 +452,65 @@ async function syncLinkCableToNetbox(link) {
     return { status: 'skipped', reason: 'netbox_not_configured' };
   }
 
-  const srcNode = db.prepare('SELECT id, name, netboxDeviceId FROM nodes WHERE id = ?').get(link.sourceId);
-  const dstNode = db.prepare('SELECT id, name, netboxDeviceId FROM nodes WHERE id = ?').get(link.targetId);
+  const resolveEffectiveNetboxNode = (rawNode) => {
+    if (!rawNode) return null;
+    if (rawNode.netboxDeviceId) {
+      return { id: rawNode.id, name: rawNode.name, netboxDeviceId: Number(rawNode.netboxDeviceId) };
+    }
+    if (rawNode.type === 'remote_peer') {
+      if (rawNode.remoteNodeId) {
+        const remoteDev = db
+          .prepare('SELECT id, name, netboxDeviceId FROM nodes WHERE id = ?')
+          .get(rawNode.remoteNodeId);
+        if (remoteDev?.netboxDeviceId) {
+          db.prepare('UPDATE nodes SET netboxDeviceId = ? WHERE id = ?').run(
+            remoteDev.netboxDeviceId,
+            rawNode.id
+          );
+          return {
+            id: rawNode.id,
+            name: remoteDev.name || rawNode.name,
+            netboxDeviceId: Number(remoteDev.netboxDeviceId)
+          };
+        }
+      }
+      if (rawNode.name) {
+        const byName = db
+          .prepare(
+            "SELECT id, name, netboxDeviceId FROM nodes WHERE type != 'remote_peer' AND netboxDeviceId IS NOT NULL AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
+          )
+          .get(rawNode.name);
+        if (byName?.netboxDeviceId) {
+          db.prepare(
+            "UPDATE nodes SET netboxDeviceId = ?, remoteNodeId = COALESCE(NULLIF(remoteNodeId, ''), ?) WHERE id = ?"
+          ).run(byName.netboxDeviceId, byName.id, rawNode.id);
+          return {
+            id: rawNode.id,
+            name: byName.name || rawNode.name,
+            netboxDeviceId: Number(byName.netboxDeviceId)
+          };
+        }
+      }
+    }
+    return null;
+  };
+
+  const rawSrcNode = db
+    .prepare('SELECT id, name, type, netboxDeviceId, remoteNodeId FROM nodes WHERE id = ?')
+    .get(link.sourceId);
+  const rawDstNode = db
+    .prepare('SELECT id, name, type, netboxDeviceId, remoteNodeId FROM nodes WHERE id = ?')
+    .get(link.targetId);
+
+  const srcNode = resolveEffectiveNetboxNode(rawSrcNode);
+  const dstNode = resolveEffectiveNetboxNode(rawDstNode);
 
   if (!srcNode?.netboxDeviceId || !dstNode?.netboxDeviceId) {
     return { status: 'skipped', reason: 'not_netbox_devices' };
   }
 
-  const srcPort = (link.sourcePort || '').split(',')[0].trim();
-  const dstPort = (link.targetPort || '').split(',')[0].trim();
+  const srcPort = ((link.sourceMemberPorts || '').split(',')[0] || (link.sourcePort || '').split(',')[0] || '').trim();
+  const dstPort = ((link.targetMemberPorts || '').split(',')[0] || (link.targetPort || '').split(',')[0] || '').trim();
 
   if (!srcPort || !dstPort) {
     return { status: 'skipped', reason: 'ports_not_specified' };
@@ -712,12 +762,23 @@ async function fetchNetboxDeviceMetadata(forceRefresh = false) {
     return { ...netboxMetadataCache.data, cached: true };
   }
 
-  const [rawSites, rawRoles, rawDeviceTypes, rawRacks] = await Promise.all([
+  const [rawSites, rawRoles, rawDeviceTypes, rawRacks, rawDevices] = await Promise.all([
     netboxFetchAll('/dcim/sites/'),
     netboxFetchAll('/dcim/device-roles/'),
     netboxFetchAll('/dcim/device-types/'),
-    netboxFetchAll('/dcim/racks/').catch(() => [])
+    netboxFetchAll('/dcim/racks/').catch(() => []),
+    netboxFetchAll('/dcim/devices/').catch(() => [])
   ]);
+
+  const usedUByRackId = new Map();
+  const devCountByRackId = new Map();
+  for (const dev of rawDevices) {
+    const rId = dev.rack?.id;
+    if (!rId) continue;
+    devCountByRackId.set(rId, (devCountByRackId.get(rId) || 0) + 1);
+    const devU = Number(dev.device_type?.u_height) || 1;
+    usedUByRackId.set(rId, (usedUByRackId.get(rId) || 0) + devU);
+  }
 
   const sites = rawSites
     .map((s) => ({
@@ -745,19 +806,32 @@ async function fetchNetboxDeviceMetadata(forceRefresh = false) {
         model: dt.model,
         slug: dt.slug || '',
         manufacturer: mfg,
+        uHeight: Number(dt.u_height) || 1,
         display
       };
     })
     .sort((a, b) => a.display.localeCompare(b.display));
 
   const racks = rawRacks
-    .map((rk) => ({
-      id: rk.id,
-      name: rk.name,
-      siteId: rk.site?.id || null,
-      siteName: rk.site?.name || '',
-      display: rk.site?.name ? `${rk.name} (${rk.site.name})` : rk.name
-    }))
+    .map((rk) => {
+      const uHeight = Number(rk.u_height) || 42;
+      const usedU = usedUByRackId.get(rk.id) || 0;
+      const freeU = Math.max(0, uHeight - usedU);
+      const utilizationPct = uHeight > 0 ? Math.min(100, Math.round((usedU / uHeight) * 100)) : 0;
+      const deviceCount = rk.device_count ?? (devCountByRackId.get(rk.id) || 0);
+      return {
+        id: rk.id,
+        name: rk.name,
+        siteId: rk.site?.id || null,
+        siteName: rk.site?.name || '',
+        uHeight,
+        usedU,
+        freeU,
+        utilizationPct,
+        deviceCount,
+        display: rk.site?.name ? `${rk.name} (${rk.site.name})` : rk.name
+      };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const data = { sites, roles, deviceTypes, racks };
