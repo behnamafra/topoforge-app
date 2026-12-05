@@ -417,7 +417,6 @@ Set-ItemProperty -Path "HKCU:\Software\Classes\ssh\shell\open\command" -Name "(D
   - **Username:** `admin`
   - **Password:** `admin123`
 - Change the default password immediately via the **Users** panel after your first login.
-- Never commit `.db`, `.db-wal`, `.db-shm`, or `.env` files to Git; use `scripts/export-offline.sh --include-db` for encrypted/private server backups and migrations.
 
 ---
 
