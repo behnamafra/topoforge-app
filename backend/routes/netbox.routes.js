@@ -382,18 +382,61 @@ router.post('/sync-site/:siteId', async (req, res) => {
         }
       });
 
-      // Replace NetBox-managed links while keeping manual custom links
+      // Preserve custom visual styles (color, lineStyle, dashStyle, usedBandwidth) on NetBox-managed links
+      const existingNbLinks = db
+        .prepare('SELECT * FROM links WHERE siteId = ? AND netboxCableId IS NOT NULL')
+        .all(site.id);
+      const savedLinkStylesByKey = new Map();
+      existingNbLinks.forEach((oldL) => {
+        const pairKey = [oldL.sourceId, oldL.targetId].sort().join('::');
+        const portsKey = [
+          `${oldL.sourceId}:${(oldL.sourcePort || '').trim().toLowerCase()}`,
+          `${oldL.targetId}:${(oldL.targetPort || '').trim().toLowerCase()}`
+        ].sort().join('::');
+        const styleObj = {
+          lineStyle: oldL.lineStyle || 'straight',
+          color: oldL.color || '',
+          dashStyle: oldL.dashStyle || 'solid',
+          usedBandwidth: oldL.usedBandwidth || '',
+          sourceMemberPorts: oldL.sourceMemberPorts || '',
+          targetMemberPorts: oldL.targetMemberPorts || '',
+          swappedPorts: false
+        };
+        if (oldL.netboxCableId && oldL.netboxCableId !== 1) {
+          savedLinkStylesByKey.set(`cable:${oldL.netboxCableId}`, styleObj);
+        }
+        savedLinkStylesByKey.set(`ports:${portsKey}`, styleObj);
+        if (!savedLinkStylesByKey.has(`pair:${pairKey}:${oldL.type || 'standard'}`)) {
+          savedLinkStylesByKey.set(`pair:${pairKey}:${oldL.type || 'standard'}`, styleObj);
+        }
+      });
+
       db.prepare('DELETE FROM links WHERE siteId = ? AND netboxCableId IS NOT NULL').run(site.id);
 
       const insertLinkStmt = db.prepare(`
-        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
 
       extractedLinks.forEach(l => {
         const srcId = nbDevToNodeId[l.sourceNbDeviceId];
         const dstId = nbDevToNodeId[l.targetNbDeviceId];
         if (!srcId || !dstId) return;
+
+        const pairKey = [srcId, dstId].sort().join('::');
+        const portsKey = [
+          `${srcId}:${(l.sourcePort || '').trim().toLowerCase()}`,
+          `${dstId}:${(l.targetPort || '').trim().toLowerCase()}`
+        ].sort().join('::');
+
+        const prevStyle =
+          (l.netboxCableId && savedLinkStylesByKey.get(`cable:${l.netboxCableId}`)) ||
+          savedLinkStylesByKey.get(`ports:${portsKey}`) ||
+          savedLinkStylesByKey.get(`pair:${pairKey}:${l.type || 'standard'}`) ||
+          {};
+
+        const defaultMembersSrc = l.type === 'port-channel' ? (l.sourcePort || '') : '';
+        const defaultMembersDst = l.type === 'port-channel' ? (l.targetPort || '') : '';
 
         insertLinkStmt.run(
           crypto.randomUUID(),
@@ -405,7 +448,13 @@ router.post('/sync-site/:siteId', async (req, res) => {
           l.targetPort,
           l.capacity,
           l.label,
-          l.netboxCableId || 1
+          l.netboxCableId || 1,
+          prevStyle.lineStyle || 'straight',
+          prevStyle.color || '',
+          prevStyle.dashStyle || 'solid',
+          prevStyle.usedBandwidth || '',
+          prevStyle.sourceMemberPorts || defaultMembersSrc,
+          prevStyle.targetMemberPorts || defaultMembersDst
         );
       });
     });

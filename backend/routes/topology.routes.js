@@ -1,7 +1,7 @@
 const express = require('express');
 const { db } = require('../db/database');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, checkDeviceNameInNetbox, updateNetboxDeviceStatus } = require('../services/netbox.service');
+const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, checkDeviceNameInNetbox } = require('../services/netbox.service');
 
 const router = express.Router();
 
@@ -33,10 +33,14 @@ router.put('/sites/:id', requireAuth, requireAdmin, (req, res) => {
 });
 
 router.delete('/sites/:id', requireAuth, requireAdmin, (req, res) => {
-  db.prepare('DELETE FROM links WHERE siteId = ?').run(req.params.id);
-  db.prepare('DELETE FROM nodes WHERE siteId = ?').run(req.params.id);
-  db.prepare('DELETE FROM zones WHERE siteId = ?').run(req.params.id);
-  db.prepare('DELETE FROM sites WHERE id = ?').run(req.params.id);
+  const deleteSiteTx = db.transaction((siteId) => {
+    db.prepare('DELETE FROM links WHERE siteId = ?').run(siteId);
+    db.prepare('DELETE FROM nodes WHERE siteId = ?').run(siteId);
+    db.prepare('DELETE FROM zones WHERE siteId = ?').run(siteId);
+    db.prepare('DELETE FROM annotations WHERE siteId = ?').run(siteId);
+    db.prepare('DELETE FROM sites WHERE id = ?').run(siteId);
+  });
+  deleteSiteTx(req.params.id);
   res.json({ success: true });
 });
 

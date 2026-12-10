@@ -76,9 +76,11 @@ function saveAllViewports(viewports) {
 
 export default function App() {
   const [statusMessage, setStatusMessage] = useState(null);
+  const toastTimerRef = useRef(null);
   const showToast = useCallback((msg) => {
     setStatusMessage(msg);
-    setTimeout(() => setStatusMessage(null), 3200);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setStatusMessage(null), 3200);
   }, []);
 
   // Auth & Topology Hooks
@@ -259,6 +261,12 @@ export default function App() {
     setShowNetboxModal(false);
     setShowQuickSearch(false);
     setShowMultiSiteOverview(false);
+    setZabbixModalOpen(false);
+    setAuditLogOpen(false);
+    setRemotePeerModal(null);
+    setSshSessions([]);
+    setActiveSshSessionId(null);
+    setIsSshMinimized(false);
     setEditingNode(null);
     setEditingLink(null);
     setEditingZone(null);
@@ -418,10 +426,9 @@ export default function App() {
 
   const handleQuickSearchSelect = useCallback(
     (res) => {
-      if (res.siteId && res.siteId !== activeSiteId) {
-        if (res.kind !== 'site') {
-        }
-        setActiveSiteId(res.siteId);
+      const destinationSiteId = res.siteId || activeSiteId;
+      if (destinationSiteId && destinationSiteId !== activeSiteId) {
+        setActiveSiteId(destinationSiteId);
       }
       clearAllSelections();
 
@@ -960,6 +967,7 @@ export default function App() {
       e.stopPropagation();
       setSelectedNodeIds([node.id]);
       setSelectedZoneIds([]);
+      setSelectedAnnotationIds([]);
       setSelectedLinkId(null);
       return;
     }
@@ -972,11 +980,15 @@ export default function App() {
       if (!connectingState) {
         setConnectingState({ nodeId: node.id, linkType });
       } else if (connectingState.nodeId !== node.id) {
-        topology.addLink(connectingState.nodeId, node.id, connectingState.linkType).then((l) => {
+        runWithUndo(
+          linkType === 'port-channel' ? 'Add Port-Channel' : 'Add Link',
+          () => topology.addLink(connectingState.nodeId, node.id, linkType)
+        ).then((l) => {
           if (l) {
             setSelectedLinkId(l.id);
             setSelectedNodeIds([]);
             setSelectedZoneIds([]);
+            setSelectedAnnotationIds([]);
           }
         });
         setConnectingState(null);
@@ -986,6 +998,7 @@ export default function App() {
 
     let nextNodes = selectedNodeIds;
     let nextZones = selectedZoneIds;
+    let nextAnns = selectedAnnotationIds;
     if (e.shiftKey) {
       nextNodes = selectedNodeIds.includes(node.id)
         ? selectedNodeIds.filter((id) => id !== node.id)
@@ -994,12 +1007,14 @@ export default function App() {
     } else if (!selectedNodeIds.includes(node.id)) {
       nextNodes = [node.id];
       nextZones = [];
+      nextAnns = [];
       setSelectedNodeIds(nextNodes);
       setSelectedZoneIds(nextZones);
+      setSelectedAnnotationIds(nextAnns);
     }
 
     if (nextNodes.includes(node.id)) {
-      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones, selectedAnnotationIds);
+      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones, nextAnns);
       try {
         canvasWrapperRef.current?.setPointerCapture(e.pointerId);
       } catch (_) {}
@@ -1046,6 +1061,7 @@ export default function App() {
 
     let nextNodes = selectedNodeIds;
     let nextZones = selectedZoneIds;
+    let nextAnns = selectedAnnotationIds;
     if (e.shiftKey) {
       nextZones = selectedZoneIds.includes(zone.id)
         ? selectedZoneIds.filter((id) => id !== zone.id)
@@ -1054,12 +1070,14 @@ export default function App() {
     } else if (!selectedZoneIds.includes(zone.id)) {
       nextNodes = [];
       nextZones = [zone.id];
+      nextAnns = [];
       setSelectedNodeIds(nextNodes);
       setSelectedZoneIds(nextZones);
+      setSelectedAnnotationIds(nextAnns);
     }
 
     if (nextZones.includes(zone.id)) {
-      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones, selectedAnnotationIds);
+      beginGroupDrag(e.clientX, e.clientY, nextNodes, nextZones, nextAnns);
       try {
         canvasWrapperRef.current?.setPointerCapture(e.pointerId);
       } catch (_) {}
@@ -1492,6 +1510,7 @@ export default function App() {
         return;
       }
 
+      const isSshModalOpen = sshSessions.length > 0 && !isSshMinimized;
       const activeTag = (e.target?.tagName || '').toUpperCase();
       if (
         activeTag === 'INPUT' ||
@@ -1508,6 +1527,9 @@ export default function App() {
         showUsersModal ||
         showQuickSearch ||
         showMultiSiteOverview ||
+        zabbixModalOpen ||
+        auditLogOpen ||
+        isSshModalOpen ||
         siteToDelete ||
         remotePeerModal
       ) {
@@ -1595,6 +1617,11 @@ export default function App() {
     showNetboxModal,
     showUsersModal,
     showQuickSearch,
+    showMultiSiteOverview,
+    zabbixModalOpen,
+    auditLogOpen,
+    sshSessions.length,
+    isSshMinimized,
     siteToDelete,
     remotePeerModal,
     clearAllSelections,
@@ -2029,17 +2056,19 @@ export default function App() {
 
       <LinkModal
         link={editingLink}
-        nodes={activeNodes}
+        nodes={nodes}
         isAdmin={isAdmin}
         onChange={setEditingLink}
         onSave={async (e) => {
           e.preventDefault();
           if (!editingLink) return;
-          await topology.updateLinkDetails(editingLink.id, editingLink);
+          await runWithUndo('Edit Link', () =>
+            topology.updateLinkDetails(editingLink.id, editingLink)
+          );
           setEditingLink(null);
         }}
         onDelete={(id) => {
-          topology.deleteLink(id);
+          runWithUndo('Delete Link', () => topology.deleteLink(id));
           if (selectedLinkId === id) setSelectedLinkId(null);
         }}
         onClose={() => setEditingLink(null)}

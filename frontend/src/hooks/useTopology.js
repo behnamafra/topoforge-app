@@ -477,7 +477,8 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       };
 
       setLinks((prev) => [...prev, link]);
-      const res = await apiFetch('/links', { method: 'POST', body: JSON.stringify(link) }).catch(() => null);
+      const rawResp = await apiFetch('/links', { method: 'POST', body: JSON.stringify(link) }).catch(() => null);
+      const res = rawResp && typeof rawResp.json === 'function' ? await rawResp.json().catch(() => null) : rawResp;
       if (res?.netboxCableId) {
         link.netboxCableId = res.netboxCableId;
         setLinks((prev) => prev.map((l) => (l.id === link.id ? { ...l, netboxCableId: res.netboxCableId } : l)));
@@ -485,7 +486,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       }
       return link;
     },
-    [isAdmin, activeSiteId, links, activeLinks, showToast]
+    [isAdmin, activeSiteId, activeLinks]
   );
 
   const updateLinkDetails = useCallback(
@@ -538,7 +539,8 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     async (linkId) => {
       if (!isAdmin) return;
       setLinks((prev) => prev.filter((l) => l.id !== linkId));
-      const res = await apiFetch(`/links/${linkId}`, { method: 'DELETE' }).catch(() => null);
+      const rawResp = await apiFetch(`/links/${linkId}`, { method: 'DELETE' }).catch(() => null);
+      const res = rawResp && typeof rawResp.json === 'function' ? await rawResp.json().catch(() => null) : rawResp;
       if (res?.netboxSync?.status === 'deleted') {
         clearPortInterfaceCache();
         showToast?.(`Link deleted & removed Cable #${res.netboxSync.cableId} from NetBox`);
@@ -546,7 +548,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         showToast?.(`Deleted locally, NetBox error: ${res.netboxSync.message}`);
       }
     },
-    [isAdmin]
+    [isAdmin, showToast]
   );
 
   // --- Zone CRUD ---
