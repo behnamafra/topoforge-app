@@ -122,7 +122,7 @@ export default function PingBandwidthWidget({
 
       {/* Detailed Popover */}
       {open && (
-        <div className="mt-2 w-88 sm:w-96 bg-[#232326] border border-neutral-700 rounded-2xl shadow-2xl overflow-hidden text-xs text-neutral-200">
+        <div className="mt-2 w-[22rem] sm:w-96 bg-[#232326] border border-neutral-700 rounded-2xl shadow-2xl overflow-hidden text-xs text-neutral-200">
           {/* Header */}
           <div className="px-4 py-3 bg-[#1b1b1e] border-b border-neutral-800 flex items-center justify-between">
             <div className="flex items-center gap-2">

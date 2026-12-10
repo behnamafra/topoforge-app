@@ -24,11 +24,17 @@ export default function LinksLayer({
 }) {
   const parallelMap = useMemo(() => buildParallelLinkMap(links), [links]);
 
+  const nodeMap = useMemo(() => {
+    const map = new Map();
+    nodes.forEach((n) => map.set(n.id, n));
+    return map;
+  }, [nodes]);
+
   const computedLinks = useMemo(() => {
     return links
       .map((link) => {
-        const sourceNode = nodes.find((n) => n.id === link.sourceId);
-        const targetNode = nodes.find((n) => n.id === link.targetId);
+        const sourceNode = nodeMap.get(link.sourceId);
+        const targetNode = nodeMap.get(link.targetId);
         if (!sourceNode || !targetNode) return null;
 
         const sourcePos = localNodePositions[sourceNode.id] || {
@@ -54,7 +60,7 @@ export default function LinksLayer({
         return { link, sourceNode, targetNode, geom };
       })
       .filter(Boolean);
-  }, [links, nodes, localNodePositions, parallelMap]);
+  }, [links, nodeMap, localNodePositions, parallelMap]);
 
   const selectedEntry = selectedLinkId
     ? computedLinks.find((entry) => entry.link.id === selectedLinkId)

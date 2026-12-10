@@ -134,6 +134,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_audit_logs_createdAt ON audit_logs(createdAt DESC);
   CREATE INDEX IF NOT EXISTS idx_audit_logs_category ON audit_logs(category);
+  CREATE INDEX IF NOT EXISTS idx_nodes_siteId ON nodes(siteId);
+  CREATE INDEX IF NOT EXISTS idx_links_siteId ON links(siteId);
+  CREATE INDEX IF NOT EXISTS idx_zones_siteId ON zones(siteId);
+  CREATE INDEX IF NOT EXISTS idx_annotations_siteId ON annotations(siteId);
 `);
 
 

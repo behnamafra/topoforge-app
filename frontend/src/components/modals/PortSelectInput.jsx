@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { ChevronDown, RefreshCw, Loader2, Cable } from 'lucide-react';
-import { API_BASE, TOKEN_STORAGE_KEY } from '../../constants/topology';
+import { apiFetch } from '../../api/client';
 
 const interfaceCache = new Map();
 
@@ -40,10 +40,7 @@ export default function PortSelectInput({
     setLoading(true);
     setFetchError('');
     try {
-      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-      const res = await fetch(`${API_BASE}/netbox/devices/${netboxDeviceId}/interfaces`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
-      });
+      const res = await apiFetch(`/netbox/devices/${netboxDeviceId}/interfaces`);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load interfaces');

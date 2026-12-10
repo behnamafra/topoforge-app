@@ -21,7 +21,8 @@ import {
   Cloud,
   Monitor
 } from 'lucide-react';
-import { API_BASE, TOKEN_STORAGE_KEY, NETBOX_STATUS_STYLES } from '../../constants/topology';
+import { NETBOX_STATUS_STYLES } from '../../constants/topology';
+import { apiFetch } from '../../api/client';
 
 const DEVICE_ICON_OPTIONS = [
   { value: 'router', label: 'Router', Icon: Router },
@@ -106,11 +107,8 @@ export default function NodeModal({
     setNbLoading(true);
     setNbError('');
     try {
-      const token = localStorage.getItem(TOKEN_STORAGE_KEY);
       const query = forceRefresh ? '?refresh=1' : '';
-      const res = await fetch(`${API_BASE}/netbox/metadata${query}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
-      });
+      const res = await apiFetch(`/netbox/metadata${query}`);
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || 'Failed to load NetBox metadata');
@@ -217,14 +215,11 @@ export default function NodeModal({
 
     const timer = setTimeout(async () => {
       try {
-        const token = localStorage.getItem(TOKEN_STORAGE_KEY);
         const siteParam = nbSiteId || activeSite?.netboxSiteId || '';
         const params = new URLSearchParams({ name: trimmed });
         if (siteParam) params.set('site_id', String(siteParam));
 
-        const res = await fetch(`${API_BASE}/netbox/check-device-name?${params.toString()}`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {}
-        });
+        const res = await apiFetch(`/netbox/check-device-name?${params.toString()}`);
         const data = await res.json();
         if (cancelled) return;
 

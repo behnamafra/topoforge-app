@@ -268,7 +268,7 @@ function buildAuditEvent(req, res, preState) {
       siteName,
       details:
         action === 'CREATE'
-          ? `Connected link ${pair}${body.type === 'lag' ? ' (Port-Channel)' : ''}`
+          ? `Connected link ${pair}${body.type === 'port-channel' ? ' (Port-Channel)' : ''}`
           : action === 'UPDATE'
           ? `Updated link ${pair}`
           : `Removed link ${pair}`

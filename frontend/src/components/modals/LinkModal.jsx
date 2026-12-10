@@ -2,10 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { X, Trash2, Link as LinkIcon, Plus, Layers } from 'lucide-react';
 import {
   CAPACITY_PRESETS,
-  LINK_COLORS,
-  API_BASE,
-  TOKEN_STORAGE_KEY
+  LINK_COLORS
 } from '../../constants/topology';
+import { apiFetch } from '../../api/client';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 import PortSelectInput from './PortSelectInput';
 import { parseBandwidthToMbps } from '../../utils/bandwidth';
@@ -94,11 +93,8 @@ export default function LinkModal({
   useEffect(() => {
     if (!link || link.type !== 'port-channel') return;
     let cancelled = false;
-    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-
     if (srcNbId) {
-      fetch(`${API_BASE}/netbox/devices/${srcNbId}/interfaces`, { headers })
+      apiFetch(`/netbox/devices/${srcNbId}/interfaces`)
         .then((r) => (r.ok ? r.json() : { interfaces: [] }))
         .then((d) => {
           if (!cancelled) setSrcInterfaces(Array.isArray(d.interfaces) ? d.interfaces : []);
@@ -109,7 +105,7 @@ export default function LinkModal({
     }
 
     if (dstNbId) {
-      fetch(`${API_BASE}/netbox/devices/${dstNbId}/interfaces`, { headers })
+      apiFetch(`/netbox/devices/${dstNbId}/interfaces`)
         .then((r) => (r.ok ? r.json() : { interfaces: [] }))
         .then((d) => {
           if (!cancelled) setDstInterfaces(Array.isArray(d.interfaces) ? d.interfaces : []);
