@@ -20,6 +20,12 @@ export default function NetboxModal({
   onClose
 }) {
   const [tab, setTab] = useState(initialTab);
+  const [autoSyncEnabled, setAutoSyncEnabled] = useState(
+    netboxConfig?.autoSyncEnabled !== undefined ? netboxConfig.autoSyncEnabled : true
+  );
+  const [syncIntervalSec, setSyncIntervalSec] = useState(
+    netboxConfig?.syncIntervalSec || 10
+  );
   const [netboxSites, setNetboxSites] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
@@ -48,10 +54,29 @@ export default function NetboxModal({
     if (!isOpen) return;
     setTab(initialTab);
     setFeedback(null);
+
+    // Load saved NetBox settings (including Background Auto-Sync) from server DB
+    apiFetch('/netbox/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (!cfg) return;
+        setAutoSyncEnabled(cfg.autoSyncEnabled !== false);
+        setSyncIntervalSec(cfg.syncIntervalSec || 10);
+        setNetboxConfig((prev) => ({
+          ...prev,
+          url: cfg.url ?? prev.url,
+          hasToken: cfg.hasToken ?? prev.hasToken,
+          maskedToken: cfg.maskedToken ?? prev.maskedToken,
+          autoSyncEnabled: cfg.autoSyncEnabled !== false,
+          syncIntervalSec: cfg.syncIntervalSec || 10
+        }));
+      })
+      .catch(() => {});
+
     if (initialTab === 'import') {
       loadNetboxSites();
     }
-  }, [isOpen, initialTab, loadNetboxSites]);
+  }, [isOpen, initialTab, loadNetboxSites, setNetboxConfig]);
 
   if (!isOpen) return null;
 
@@ -60,20 +85,34 @@ export default function NetboxModal({
     setFeedback(null);
     setLoading(true);
     try {
+      const cleanSec = Math.min(3600, Math.max(5, Number(syncIntervalSec) || 10));
       const resp = await apiFetch('/netbox/config', {
         method: 'POST',
-        body: JSON.stringify({ url: netboxConfig.url, token: netboxConfig.token })
+        body: JSON.stringify({
+          url: netboxConfig.url,
+          token: netboxConfig.token,
+          autoSyncEnabled,
+          syncIntervalSec: cleanSec
+        })
       });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.error || 'Failed to save NetBox settings');
 
+      setAutoSyncEnabled(data.autoSyncEnabled !== false);
+      setSyncIntervalSec(data.syncIntervalSec || cleanSec);
       setNetboxConfig({
         url: data.url,
         token: '',
         hasToken: data.hasToken,
-        maskedToken: data.maskedToken
+        maskedToken: data.maskedToken,
+        autoSyncEnabled: data.autoSyncEnabled !== false,
+        syncIntervalSec: data.syncIntervalSec || cleanSec
       });
-      setFeedback({ type: 'success', text: 'NetBox settings saved securely on server.' });
+      window.dispatchEvent(new CustomEvent('netbox-config-updated', { detail: data }));
+      setFeedback({
+        type: 'success',
+        text: `NetBox settings saved (Auto-Sync: ${data.autoSyncEnabled ? `every ${data.syncIntervalSec}s` : 'Disabled'}).`
+      });
     } catch (err) {
       setFeedback({ type: 'error', text: err.message });
     } finally {
@@ -310,6 +349,58 @@ export default function NetboxModal({
                   className="w-full px-3.5 py-2.5 bg-neutral-800 border border-neutral-700 rounded-xl text-sm text-white font-mono focus:outline-none focus:border-cyan-500"
                 />
               </div>
+
+              <div className="p-3.5 rounded-xl bg-[#1a1a1d] border border-neutral-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-semibold text-neutral-200">Background Auto-Sync</div>
+                    <div className="text-[11px] text-neutral-500">
+                      Automatically synchronize all linked sites with NetBox
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoSyncEnabled}
+                      onChange={(e) => setAutoSyncEnabled(e.target.checked)}
+                      className="w-4 h-4 rounded border-neutral-700 bg-neutral-900 text-cyan-500 focus:ring-0"
+                    />
+                    <span className="text-xs font-medium text-neutral-300">
+                      {autoSyncEnabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                  </label>
+                </div>
+                {autoSyncEnabled && (
+                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-neutral-800/80">
+                    <label className="text-xs text-neutral-400">Sync Interval (seconds)</label>
+                    <div className="flex items-center gap-1.5">
+                      {[10, 30, 60].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() => setSyncIntervalSec(sec)}
+                          className={`px-2 py-1 rounded text-[11px] font-mono border ${
+                            Number(syncIntervalSec) === sec
+                              ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
+                              : 'bg-neutral-900 border-neutral-700 text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={5}
+                        max={3600}
+                        value={syncIntervalSec}
+                        onChange={(e) => setSyncIntervalSec(e.target.value)}
+                        className="w-20 px-2.5 py-1 bg-neutral-900 border border-neutral-700 rounded-lg text-xs font-mono text-white text-center focus:outline-none focus:border-cyan-500"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"

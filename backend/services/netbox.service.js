@@ -214,11 +214,20 @@ function computeLayeredLayout(devicesWithTypes) {
 
 // Extract devices, interfaces, cables, inter-site peers, and Port-Channels (LAGs) from NetBox for a site
 async function buildTopologyFromNetbox(nbSiteId, baseUrl) {
-  const [nbDevices, nbInterfaces, nbCables] = await Promise.all([
+  const [nbDevices, nbInterfaces, siteCables] = await Promise.all([
     netboxFetchAll(`/dcim/devices/?site_id=${nbSiteId}`),
     netboxFetchAll(`/dcim/interfaces/?site_id=${nbSiteId}`),
-    netboxFetchAll(`/dcim/cables/?site_id=${nbSiteId}`).catch(() => netboxFetchAll('/dcim/cables/'))
+    netboxFetchAll(`/dcim/cables/?site_id=${nbSiteId}`).catch(() => [])
   ]);
+
+  // NetBox ?site_id= on /dcim/cables/ often omits cross-site cables where one termination is in another site.
+  // Fetch all cables and filter to those touching at least one device in this site.
+  const allCables = await netboxFetchAll('/dcim/cables/').catch(() => siteCables);
+  const cableById = new Map();
+  [...siteCables, ...allCables].forEach((c) => {
+    if (c && c.id) cableById.set(c.id, c);
+  });
+  const nbCables = Array.from(cableById.values());
 
   const deviceIdSet = new Set(nbDevices.map(d => d.id));
   const interfaceMap = new Map();
@@ -446,54 +455,75 @@ async function resolveNetboxInterface(nbDeviceId, portName) {
 }
 
 // Create or update a NetBox cable when a TopoForge link connects two NetBox devices with valid ports
+function parseCableIdList(rawIds, fallbackSingleId = null) {
+  const set = new Set();
+  if (Array.isArray(rawIds)) {
+    rawIds.forEach((v) => {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) set.add(n);
+    });
+  } else if (typeof rawIds === 'string' && rawIds.trim()) {
+    rawIds.split(',').forEach((part) => {
+      const n = Number(part.trim());
+      if (Number.isFinite(n) && n > 0) set.add(n);
+    });
+  } else if (typeof rawIds === 'number' && Number.isFinite(rawIds) && rawIds > 0) {
+    set.add(rawIds);
+  }
+
+  const fb = Number(fallbackSingleId);
+  if (Number.isFinite(fb) && fb > 0) set.add(fb);
+  return Array.from(set);
+}
+
+function resolveEffectiveNetboxNode(rawNode) {
+  if (!rawNode) return null;
+  if (rawNode.netboxDeviceId) {
+    return { id: rawNode.id, name: rawNode.name, netboxDeviceId: Number(rawNode.netboxDeviceId) };
+  }
+  if (rawNode.type === 'remote_peer') {
+    if (rawNode.remoteNodeId) {
+      const remoteDev = db
+        .prepare('SELECT id, name, netboxDeviceId FROM nodes WHERE id = ?')
+        .get(rawNode.remoteNodeId);
+      if (remoteDev?.netboxDeviceId) {
+        db.prepare('UPDATE nodes SET netboxDeviceId = ? WHERE id = ?').run(
+          remoteDev.netboxDeviceId,
+          rawNode.id
+        );
+        return {
+          id: rawNode.id,
+          name: remoteDev.name || rawNode.name,
+          netboxDeviceId: Number(remoteDev.netboxDeviceId)
+        };
+      }
+    }
+    if (rawNode.name) {
+      const byName = db
+        .prepare(
+          "SELECT id, name, netboxDeviceId FROM nodes WHERE type != 'remote_peer' AND netboxDeviceId IS NOT NULL AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
+        )
+        .get(rawNode.name);
+      if (byName?.netboxDeviceId) {
+        db.prepare(
+          "UPDATE nodes SET netboxDeviceId = ?, remoteNodeId = COALESCE(NULLIF(remoteNodeId, ''), ?) WHERE id = ?"
+        ).run(byName.netboxDeviceId, byName.id, rawNode.id);
+        return {
+          id: rawNode.id,
+          name: byName.name || rawNode.name,
+          netboxDeviceId: Number(byName.netboxDeviceId)
+        };
+      }
+    }
+  }
+  return null;
+}
+
 async function syncLinkCableToNetbox(link) {
   const cfg = getNetboxConfig();
   if (!cfg.url || !cfg.token) {
     return { status: 'skipped', reason: 'netbox_not_configured' };
   }
-
-  const resolveEffectiveNetboxNode = (rawNode) => {
-    if (!rawNode) return null;
-    if (rawNode.netboxDeviceId) {
-      return { id: rawNode.id, name: rawNode.name, netboxDeviceId: Number(rawNode.netboxDeviceId) };
-    }
-    if (rawNode.type === 'remote_peer') {
-      if (rawNode.remoteNodeId) {
-        const remoteDev = db
-          .prepare('SELECT id, name, netboxDeviceId FROM nodes WHERE id = ?')
-          .get(rawNode.remoteNodeId);
-        if (remoteDev?.netboxDeviceId) {
-          db.prepare('UPDATE nodes SET netboxDeviceId = ? WHERE id = ?').run(
-            remoteDev.netboxDeviceId,
-            rawNode.id
-          );
-          return {
-            id: rawNode.id,
-            name: remoteDev.name || rawNode.name,
-            netboxDeviceId: Number(remoteDev.netboxDeviceId)
-          };
-        }
-      }
-      if (rawNode.name) {
-        const byName = db
-          .prepare(
-            "SELECT id, name, netboxDeviceId FROM nodes WHERE type != 'remote_peer' AND netboxDeviceId IS NOT NULL AND LOWER(TRIM(name)) = LOWER(TRIM(?))"
-          )
-          .get(rawNode.name);
-        if (byName?.netboxDeviceId) {
-          db.prepare(
-            "UPDATE nodes SET netboxDeviceId = ?, remoteNodeId = COALESCE(NULLIF(remoteNodeId, ''), ?) WHERE id = ?"
-          ).run(byName.netboxDeviceId, byName.id, rawNode.id);
-          return {
-            id: rawNode.id,
-            name: byName.name || rawNode.name,
-            netboxDeviceId: Number(byName.netboxDeviceId)
-          };
-        }
-      }
-    }
-    return null;
-  };
 
   const rawSrcNode = db
     .prepare('SELECT id, name, type, netboxDeviceId, remoteNodeId FROM nodes WHERE id = ?')
@@ -509,85 +539,202 @@ async function syncLinkCableToNetbox(link) {
     return { status: 'skipped', reason: 'not_netbox_devices' };
   }
 
-  const srcPort = ((link.sourceMemberPorts || '').split(',')[0] || (link.sourcePort || '').split(',')[0] || '').trim();
-  const dstPort = ((link.targetMemberPorts || '').split(',')[0] || (link.targetPort || '').split(',')[0] || '').trim();
+  const parsePorts = (memberStr, mainStr) => {
+    const raw = (memberStr && memberStr.trim()) ? memberStr : (mainStr || '');
+    return raw
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+  };
 
-  if (!srcPort || !dstPort) {
+  const srcPorts = parsePorts(link.sourceMemberPorts, link.sourcePort);
+  const dstPorts = parsePorts(link.targetMemberPorts, link.targetPort);
+  const pairCount = Math.min(srcPorts.length, dstPorts.length);
+
+  if (pairCount === 0) {
     return { status: 'skipped', reason: 'ports_not_specified' };
   }
 
-  const [srcIface, dstIface] = await Promise.all([
-    resolveNetboxInterface(srcNode.netboxDeviceId, srcPort),
-    resolveNetboxInterface(dstNode.netboxDeviceId, dstPort)
-  ]);
-
-  if (!srcIface) {
-    throw new Error(`Interface "${srcPort}" was not found on ${srcNode.name} in NetBox`);
+  // Resolve all member interface pairs in NetBox
+  const resolvedPairs = [];
+  for (let i = 0; i < pairCount; i++) {
+    const sp = srcPorts[i];
+    const dp = dstPorts[i];
+    const [srcIface, dstIface] = await Promise.all([
+      resolveNetboxInterface(srcNode.netboxDeviceId, sp),
+      resolveNetboxInterface(dstNode.netboxDeviceId, dp)
+    ]);
+    if (!srcIface) {
+      throw new Error(`Interface "${sp}" was not found on ${srcNode.name} in NetBox`);
+    }
+    if (!dstIface) {
+      throw new Error(`Interface "${dp}" was not found on ${dstNode.name} in NetBox`);
+    }
+    resolvedPairs.push({ srcIface, dstIface });
   }
-  if (!dstIface) {
-    throw new Error(`Interface "${dstPort}" was not found on ${dstNode.name} in NetBox`);
-  }
 
-  const cablePayload = {
-    a_terminations: [{ object_type: 'dcim.interface', object_id: srcIface.id }],
-    b_terminations: [{ object_type: 'dcim.interface', object_id: dstIface.id }],
-    status: 'connected',
-    label: (link.label || '').trim()
-  };
+  const prevCableIds = parseCableIdList(link.netboxCableIds, link.netboxCableId);
+  const labelText = (link.label || '').trim();
 
-  if (link.netboxCableId) {
-    try {
-      const updated = await netboxRequest(`/dcim/cables/${link.netboxCableId}/`, null, 0, {
-        method: 'PATCH',
-        body: cablePayload
-      });
-      return { status: 'updated', cableId: updated?.id || link.netboxCableId };
-    } catch (err) {
-      if (err.statusCode !== 404) {
-        throw err;
+  // Single-cable fast path (preserves direct PATCH behavior for standard links)
+  if (resolvedPairs.length === 1 && prevCableIds.length <= 1) {
+    const { srcIface, dstIface } = resolvedPairs[0];
+    const cablePayload = {
+      a_terminations: [{ object_type: 'dcim.interface', object_id: srcIface.id }],
+      b_terminations: [{ object_type: 'dcim.interface', object_id: dstIface.id }],
+      status: 'connected',
+      label: labelText
+    };
+
+    if (prevCableIds.length === 1) {
+      const existingCableId = prevCableIds[0];
+      try {
+        const updated = await netboxRequest(`/dcim/cables/${existingCableId}/`, null, 0, {
+          method: 'PATCH',
+          body: cablePayload
+        });
+        const finalId = updated?.id || existingCableId;
+        return { status: 'updated', cableId: finalId, cableIds: [finalId], cableCount: 1 };
+      } catch (err) {
+        if (err.statusCode !== 404) throw err;
       }
-      // Cable no longer exists in NetBox; fall through and recreate it
+    }
+
+    if (srcIface.cable?.id && srcIface.cable.id === dstIface.cable?.id) {
+      const existingId = srcIface.cable.id;
+      await netboxRequest(`/dcim/cables/${existingId}/`, null, 0, {
+        method: 'PATCH',
+        body: { label: labelText }
+      }).catch(() => {});
+      return { status: 'linked', cableId: existingId, cableIds: [existingId], cableCount: 1 };
+    }
+
+    const created = await netboxRequest('/dcim/cables/', null, 0, {
+      method: 'POST',
+      body: cablePayload
+    });
+    return { status: 'created', cableId: created.id, cableIds: [created.id], cableCount: 1 };
+  }
+
+  // Multi-member Port-Channel (LAG) sync:
+  // 1. Identify which desired pairs already share an identical cable in NetBox
+  const keptCableIdSet = new Set();
+  resolvedPairs.forEach(({ srcIface, dstIface }) => {
+    if (srcIface.cable?.id && srcIface.cable.id === dstIface.cable?.id) {
+      keptCableIdSet.add(Number(srcIface.cable.id));
+    }
+  });
+
+  // 2. Delete stale cables that belonged to this link previously but are no longer in the desired pairs
+  for (const oldId of prevCableIds) {
+    if (!keptCableIdSet.has(oldId)) {
+      try {
+        await netboxRequest(`/dcim/cables/${oldId}/`, null, 0, { method: 'DELETE' });
+      } catch (err) {
+        if (err.statusCode !== 404) throw err;
+      }
     }
   }
 
-  // If both interfaces already share the exact same cable in NetBox, attach and update label
-  if (srcIface.cable?.id && srcIface.cable.id === dstIface.cable?.id) {
-    const existingId = srcIface.cable.id;
-    await netboxRequest(`/dcim/cables/${existingId}/`, null, 0, {
-      method: 'PATCH',
-      body: { label: cablePayload.label }
-    }).catch(() => {});
-    return { status: 'linked', cableId: existingId };
+  // 3. Create or update every member cable in NetBox
+  const finalCableIds = [];
+  let createdCount = 0;
+  let updatedCount = 0;
+
+  for (const { srcIface, dstIface } of resolvedPairs) {
+    if (srcIface.cable?.id && srcIface.cable.id === dstIface.cable?.id) {
+      const existingId = Number(srcIface.cable.id);
+      await netboxRequest(`/dcim/cables/${existingId}/`, null, 0, {
+        method: 'PATCH',
+        body: { label: labelText }
+      }).catch(() => {});
+      finalCableIds.push(existingId);
+      updatedCount++;
+    } else {
+      const created = await netboxRequest('/dcim/cables/', null, 0, {
+        method: 'POST',
+        body: {
+          a_terminations: [{ object_type: 'dcim.interface', object_id: srcIface.id }],
+          b_terminations: [{ object_type: 'dcim.interface', object_id: dstIface.id }],
+          status: 'connected',
+          label: labelText
+        }
+      });
+      finalCableIds.push(Number(created.id));
+      createdCount++;
+    }
   }
 
-  const created = await netboxRequest('/dcim/cables/', null, 0, {
-    method: 'POST',
-    body: cablePayload
-  });
-
-  return { status: 'created', cableId: created.id };
+  const status = createdCount > 0 && updatedCount === 0 ? 'created' : 'updated';
+  return {
+    status,
+    cableId: finalCableIds[0] || null,
+    cableIds: finalCableIds,
+    cableCount: finalCableIds.length
+  };
 }
 
-// Delete a NetBox cable when its corresponding link is deleted in TopoForge
-async function deleteLinkCableFromNetbox(cableId) {
-  if (!cableId) return { status: 'skipped' };
+// Delete one or multiple NetBox cables when a link or Port-Channel is deleted in TopoForge
+async function deleteLinkCableFromNetbox(cableInput) {
+  if (!cableInput) return { status: 'skipped' };
 
   const cfg = getNetboxConfig();
   if (!cfg.url || !cfg.token) {
     return { status: 'skipped', reason: 'netbox_not_configured' };
   }
 
-  try {
-    await netboxRequest(`/dcim/cables/${cableId}/`, null, 0, { method: 'DELETE' });
-    return { status: 'deleted', cableId };
-  } catch (err) {
-    if (err.statusCode === 404) {
-      return { status: 'already_deleted', cableId };
-    }
-    throw err;
-  }
-}
+  let cableIds = [];
+  if (typeof cableInput === 'object' && !Array.isArray(cableInput)) {
+    // Full link object passed
+    cableIds = parseCableIdList(cableInput.netboxCableIds, cableInput.netboxCableId);
 
+    // Fallback for legacy Port-Channels imported before netboxCableIds existed
+    if (cableInput.type === 'port-channel') {
+      const rawSrc = db.prepare('SELECT id, name, type, netboxDeviceId, remoteNodeId FROM nodes WHERE id = ?').get(cableInput.sourceId);
+      const rawDst = db.prepare('SELECT id, name, type, netboxDeviceId, remoteNodeId FROM nodes WHERE id = ?').get(cableInput.targetId);
+      const srcNode = resolveEffectiveNetboxNode(rawSrc);
+      const dstNode = resolveEffectiveNetboxNode(rawDst);
+      const srcPorts = ((cableInput.sourceMemberPorts || cableInput.sourcePort || '').split(',').map((s) => s.trim()).filter(Boolean));
+      const dstPorts = ((cableInput.targetMemberPorts || cableInput.targetPort || '').split(',').map((s) => s.trim()).filter(Boolean));
+      const pairCount = Math.min(srcPorts.length, dstPorts.length);
+
+      if (srcNode?.netboxDeviceId && dstNode?.netboxDeviceId && pairCount > cableIds.length) {
+        const idSet = new Set(cableIds);
+        for (let i = 0; i < pairCount; i++) {
+          try {
+            const [sIf, dIf] = await Promise.all([
+              resolveNetboxInterface(srcNode.netboxDeviceId, srcPorts[i]),
+              resolveNetboxInterface(dstNode.netboxDeviceId, dstPorts[i])
+            ]);
+            if (sIf?.cable?.id && sIf.cable.id === dIf?.cable?.id) {
+              idSet.add(Number(sIf.cable.id));
+            }
+          } catch (_) {}
+        }
+        cableIds = Array.from(idSet);
+      }
+    }
+  } else {
+    cableIds = parseCableIdList(cableInput);
+  }
+
+  if (cableIds.length === 0) return { status: 'skipped' };
+
+  const deletedIds = [];
+  for (const cid of cableIds) {
+    try {
+      await netboxRequest(`/dcim/cables/${cid}/`, null, 0, { method: 'DELETE' });
+      deletedIds.push(cid);
+    } catch (err) {
+      if (err.statusCode !== 404) throw err;
+    }
+  }
+
+  if (deletedIds.length === 0) {
+    return { status: 'already_deleted', cableId: cableIds[0], cableIds };
+  }
+  return { status: 'deleted', cableId: deletedIds[0], cableIds: deletedIds };
+}
 
 // Check if a device name already exists in NetBox (in target site or globally)
 async function checkDeviceNameInNetbox(name, netboxSiteId = null) {

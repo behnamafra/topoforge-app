@@ -5,6 +5,9 @@ const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, 
 
 const router = express.Router();
 
+// Ensure links table supports storing multiple NetBox cable IDs for Port-Channels
+try { db.exec("ALTER TABLE links ADD COLUMN netboxCableIds TEXT DEFAULT ''"); } catch (_) {}
+
 // --- Sites ---
 router.get('/sites', requireAuth, (req, res) => {
   res.json(db.prepare('SELECT * FROM sites').all());
@@ -33,15 +36,49 @@ router.put('/sites/:id', requireAuth, requireAdmin, (req, res) => {
 });
 
 router.delete('/sites/:id', requireAuth, requireAdmin, (req, res) => {
+  const deletedLinkIds = [];
+  const deletedNodeIds = [];
+
   const deleteSiteTx = db.transaction((siteId) => {
+    const siteRow = db.prepare('SELECT * FROM sites WHERE id = ?').get(siteId);
+    const siteNodes = db.prepare('SELECT * FROM nodes WHERE siteId = ?').all(siteId);
+    const siteNodeIds = siteNodes.map((n) => n.id);
+    const siteNodeNames = siteNodes.map((n) => (n.name || '').trim().toLowerCase()).filter(Boolean);
+    const siteNbDeviceIds = siteNodes.map((n) => n.netboxDeviceId).filter(Boolean);
+
+    // Find all remote_peer nodes in OTHER sites that point to this deleted site or any of its devices
+    const otherPeers = db.prepare("SELECT * FROM nodes WHERE siteId != ? AND type = 'remote_peer'").all(siteId);
+    for (const peer of otherPeers) {
+      const pointsToSite =
+        (peer.remoteSiteId && peer.remoteSiteId === siteId) ||
+        (siteRow?.netboxSiteSlug && peer.remoteSiteSlug && peer.remoteSiteSlug === siteRow.netboxSiteSlug) ||
+        (siteRow?.name && peer.remoteSiteName && peer.remoteSiteName.trim().toLowerCase() === siteRow.name.trim().toLowerCase()) ||
+        (peer.remoteNodeId && siteNodeIds.includes(peer.remoteNodeId)) ||
+        (peer.netboxDeviceId && siteNbDeviceIds.includes(peer.netboxDeviceId)) ||
+        (peer.name && siteNodeNames.includes(peer.name.trim().toLowerCase()));
+
+      if (pointsToSite) {
+        const peerLinks = db
+          .prepare('SELECT id FROM links WHERE sourceId = ? OR targetId = ?')
+          .all(peer.id, peer.id);
+        peerLinks.forEach((l) => {
+          if (!deletedLinkIds.includes(l.id)) deletedLinkIds.push(l.id);
+        });
+        db.prepare('DELETE FROM links WHERE sourceId = ? OR targetId = ?').run(peer.id, peer.id);
+        db.prepare('DELETE FROM nodes WHERE id = ?').run(peer.id);
+        if (!deletedNodeIds.includes(peer.id)) deletedNodeIds.push(peer.id);
+      }
+    }
+
     db.prepare('DELETE FROM links WHERE siteId = ?').run(siteId);
     db.prepare('DELETE FROM nodes WHERE siteId = ?').run(siteId);
     db.prepare('DELETE FROM zones WHERE siteId = ?').run(siteId);
     db.prepare('DELETE FROM annotations WHERE siteId = ?').run(siteId);
     db.prepare('DELETE FROM sites WHERE id = ?').run(siteId);
   });
+
   deleteSiteTx(req.params.id);
-  res.json({ success: true });
+  res.json({ success: true, deletedLinkIds, deletedNodeIds });
 });
 
 // --- Nodes ---
@@ -226,10 +263,60 @@ router.put('/nodes/:id', requireAuth, requireAdmin, (req, res) => {
   res.json({ success: true });
 });
 
-router.delete('/nodes/:id', requireAuth, requireAdmin, (req, res) => {
-  db.prepare('DELETE FROM links WHERE sourceId = ? OR targetId = ?').run(req.params.id, req.params.id);
-  db.prepare('DELETE FROM nodes WHERE id = ?').run(req.params.id);
-  res.json({ success: true });
+router.delete('/nodes/:id', requireAuth, requireAdmin, async (req, res) => {
+  const deletedLinkIds = [];
+  const deletedNodeIds = [req.params.id];
+  const affectedSiteIds = new Set();
+
+  const deleteNodeTx = db.transaction((nodeId) => {
+    const targetNode = db.prepare('SELECT * FROM nodes WHERE id = ?').get(nodeId);
+    if (targetNode) {
+      affectedSiteIds.add(targetNode.siteId);
+      if (targetNode.remoteSiteId) affectedSiteIds.add(targetNode.remoteSiteId);
+
+      // Also remove mirrored remote_peer nodes in other sites pointing to this device
+      const mirrorPeers = db
+        .prepare("SELECT * FROM nodes WHERE siteId != ? AND type = 'remote_peer'")
+        .all(targetNode.siteId);
+      for (const peer of mirrorPeers) {
+        const isMatch =
+          peer.remoteNodeId === targetNode.id ||
+          (targetNode.netboxDeviceId && Number(peer.netboxDeviceId) === Number(targetNode.netboxDeviceId)) ||
+          (targetNode.name && peer.name && peer.name.trim().toLowerCase() === targetNode.name.trim().toLowerCase());
+        if (isMatch) {
+          affectedSiteIds.add(peer.siteId);
+          const pLinks = db.prepare('SELECT id FROM links WHERE sourceId = ? OR targetId = ?').all(peer.id, peer.id);
+          pLinks.forEach((l) => {
+            if (!deletedLinkIds.includes(l.id)) deletedLinkIds.push(l.id);
+          });
+          db.prepare('DELETE FROM links WHERE sourceId = ? OR targetId = ?').run(peer.id, peer.id);
+          db.prepare('DELETE FROM nodes WHERE id = ?').run(peer.id);
+          if (!deletedNodeIds.includes(peer.id)) deletedNodeIds.push(peer.id);
+        }
+      }
+    }
+
+    const ownLinks = db.prepare('SELECT id FROM links WHERE sourceId = ? OR targetId = ?').all(nodeId, nodeId);
+    ownLinks.forEach((l) => {
+      if (!deletedLinkIds.includes(l.id)) deletedLinkIds.push(l.id);
+    });
+    db.prepare('DELETE FROM links WHERE sourceId = ? OR targetId = ?').run(nodeId, nodeId);
+    db.prepare('DELETE FROM nodes WHERE id = ?').run(nodeId);
+  });
+
+  deleteNodeTx(req.params.id);
+
+  const syncedSites = [];
+  if (typeof netboxRouter.performSiteNetboxSync === 'function') {
+    for (const sId of affectedSiteIds) {
+      try {
+        const syncRes = await netboxRouter.performSiteNetboxSync(sId);
+        syncedSites.push(syncRes);
+      } catch (_) {}
+    }
+  }
+
+  res.json({ success: true, deletedLinkIds, deletedNodeIds, syncedSites });
 });
 
 // --- Links ---
@@ -270,7 +357,8 @@ router.post('/links', requireAuth, requireAdmin, async (req, res) => {
     netboxSync = await syncLinkCableToNetbox(createdLink);
     if (netboxSync.cableId) {
       finalCableId = netboxSync.cableId;
-      db.prepare('UPDATE links SET netboxCableId = ? WHERE id = ?').run(finalCableId, id);
+      const allCableIdsStr = Array.isArray(netboxSync.cableIds) ? netboxSync.cableIds.join(',') : String(finalCableId);
+      db.prepare('UPDATE links SET netboxCableId = ?, netboxCableIds = ? WHERE id = ?').run(finalCableId, allCableIdsStr, id);
     }
   } catch (err) {
     netboxSync = { status: 'error', message: err.message };
@@ -307,7 +395,8 @@ router.put('/links/:id', requireAuth, requireAdmin, async (req, res) => {
       netboxSync = await syncLinkCableToNetbox(updatedLink);
       if (netboxSync.cableId) {
         finalCableId = netboxSync.cableId;
-        db.prepare('UPDATE links SET netboxCableId = ? WHERE id = ?').run(finalCableId, req.params.id);
+        const allCableIdsStr = Array.isArray(netboxSync.cableIds) ? netboxSync.cableIds.join(',') : String(finalCableId);
+        db.prepare('UPDATE links SET netboxCableId = ?, netboxCableIds = ? WHERE id = ?').run(finalCableId, allCableIdsStr, req.params.id);
       }
     } catch (err) {
       netboxSync = { status: 'error', message: err.message };
@@ -322,9 +411,9 @@ router.delete('/links/:id', requireAuth, requireAdmin, async (req, res) => {
   db.prepare('DELETE FROM links WHERE id = ?').run(req.params.id);
 
   let netboxSync = { status: 'skipped' };
-  if (existingLink?.netboxCableId) {
+  if (existingLink?.netboxCableId || existingLink?.netboxCableIds || existingLink?.type === 'port-channel') {
     try {
-      netboxSync = await deleteLinkCableFromNetbox(existingLink.netboxCableId);
+      netboxSync = await deleteLinkCableFromNetbox(existingLink);
     } catch (err) {
       netboxSync = { status: 'error', message: err.message };
     }

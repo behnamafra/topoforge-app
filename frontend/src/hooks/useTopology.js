@@ -23,7 +23,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     url: '',
     token: '',
     hasToken: false,
-    maskedToken: ''
+    maskedToken: '',
+    autoSyncEnabled: true,
+    syncIntervalSec: 10
   });
   const [netboxSyncing, setNetboxSyncing] = useState(false);
 
@@ -122,7 +124,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
                 ...prev,
                 url: nbCfg.url || '',
                 hasToken: Boolean(nbCfg.hasToken),
-                maskedToken: nbCfg.maskedToken || ''
+                maskedToken: nbCfg.maskedToken || '',
+                autoSyncEnabled: nbCfg.autoSyncEnabled !== false,
+                syncIntervalSec: nbCfg.syncIntervalSec || 10
               }));
             }
           } catch (_) {}
@@ -137,6 +141,101 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
 
     fetchAll();
   }, [currentUser, showToast]);
+
+  // Background Auto-Sync polling: keeps canvas updated with backend NetBox auto-sync
+  useEffect(() => {
+    if (!currentUser) return;
+    let pollTimer = null;
+    let cancelled = false;
+
+    const runPoll = async () => {
+      try {
+        const [nodesResp, linksResp] = await Promise.all([
+          apiFetch('/nodes'),
+          apiFetch('/links')
+        ]);
+        if (cancelled) return;
+        const nodesRes = nodesResp.ok ? await nodesResp.json() : null;
+        const linksRes = linksResp.ok ? await linksResp.json() : null;
+
+        if (Array.isArray(nodesRes)) {
+          setNodes((prev) => (JSON.stringify(prev) === JSON.stringify(nodesRes) ? prev : nodesRes));
+          setLocalNodePositions((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            nodesRes.forEach((n) => {
+              if (!next[n.id]) {
+                next[n.id] = { x: n.x, y: n.y };
+                changed = true;
+              }
+            });
+            return changed ? next : prev;
+          });
+        }
+        if (Array.isArray(linksRes)) {
+          const normalized = linksRes.map((l) => ({
+            type: 'standard',
+            sourcePort: '',
+            targetPort: '',
+            capacity: '',
+            label: '',
+            lineStyle: 'straight',
+            color: '',
+            dashStyle: 'solid',
+            usedBandwidth: '',
+            sourceMemberPorts: '',
+            targetMemberPorts: '',
+            ...l
+          }));
+          setLinks((prev) => (JSON.stringify(prev) === JSON.stringify(normalized) ? prev : normalized));
+        }
+      } catch (_) {}
+    };
+
+    const startPoll = (intervalSec = 10) => {
+      if (pollTimer) clearInterval(pollTimer);
+      const ms = Math.min(3600, Math.max(5, Number(intervalSec) || 10)) * 1000;
+      pollTimer = setInterval(runPoll, ms);
+    };
+
+    const stopPoll = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    apiFetch('/netbox/auto-sync-status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((st) => {
+        if (cancelled) return;
+        if (st && st.enabled === false) {
+          stopPoll();
+        } else {
+          startPoll(st?.intervalSec || 10);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) startPoll(10);
+      });
+
+    const onConfigUpdated = (e) => {
+      const d = e?.detail;
+      if (!d) return;
+      if (d.autoSyncEnabled === false) {
+        stopPoll();
+      } else {
+        startPoll(d.syncIntervalSec || 10);
+      }
+    };
+    window.addEventListener('netbox-config-updated', onConfigUpdated);
+
+    return () => {
+      cancelled = true;
+      stopPoll();
+      window.removeEventListener('netbox-config-updated', onConfigUpdated);
+    };
+  }, [currentUser]);
 
   // Derived active-site collections
   const activeSite = useMemo(

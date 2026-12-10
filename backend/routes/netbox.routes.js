@@ -12,11 +12,13 @@ router.use(requireAuth, requireAdmin);
 
 // GET /api/netbox/config
 router.get('/config', (req, res) => {
-  const { url, token } = getNetboxConfig();
+  const { url, token, autoSyncEnabled, syncIntervalSec } = getNetboxConfig();
   res.json({
     url,
     hasToken: Boolean(token),
-    maskedToken: token ? `${token.slice(0, 4)}••••••••${token.slice(-4)}` : ''
+    maskedToken: token ? `${token.slice(0, 4)}••••••••${token.slice(-4)}` : '',
+    autoSyncEnabled,
+    syncIntervalSec
   });
 });
 
@@ -29,14 +31,26 @@ router.post('/config', (req, res) => {
   if (token) {
     setSetting('netbox_token', token);
   }
+  if (req.body.autoSyncEnabled !== undefined) {
+    setSetting('netbox_auto_sync_enabled', req.body.autoSyncEnabled ? '1' : '0');
+  }
+  if (req.body.syncIntervalSec !== undefined) {
+    const sec = Math.min(3600, Math.max(5, Number(req.body.syncIntervalSec) || 10));
+    setSetting('netbox_sync_interval_sec', String(sec));
+  }
 
   clearNetboxMetadataCache();
+  if (typeof restartNetboxAutoSyncLoop === 'function') {
+    restartNetboxAutoSyncLoop();
+  }
   const saved = getNetboxConfig();
   res.json({
     success: true,
     url: saved.url,
     hasToken: Boolean(saved.token),
-    maskedToken: saved.token ? `${saved.token.slice(0, 4)}••••••••${saved.token.slice(-4)}` : ''
+    maskedToken: saved.token ? `${saved.token.slice(0, 4)}••••••••${saved.token.slice(-4)}` : '',
+    autoSyncEnabled: saved.autoSyncEnabled,
+    syncIntervalSec: saved.syncIntervalSec
   });
 });
 
@@ -268,12 +282,14 @@ router.post('/import-site', async (req, res) => {
   }
 });
 
-// POST /api/netbox/sync-site/:siteId
-// Smart Re-Sync: preserves manual (x, y) coordinates & zones while updating NetBox statuses, metadata, and new devices/cables
-router.post('/sync-site/:siteId', async (req, res) => {
-  try {
-    const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(req.params.siteId);
-    if (!site) return res.status(404).json({ error: 'Site not found' });
+// Reusable helper to synchronize a single TopoForge site with NetBox
+async function performSiteNetboxSync(siteId) {
+  const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(siteId);
+  if (!site) {
+    const err = new Error('Site not found');
+    err.statusCode = 404;
+    throw err;
+  }
 
     let nbSiteId = site.netboxSiteId;
     if (!nbSiteId && site.netboxSiteSlug) {
@@ -285,7 +301,9 @@ router.post('/sync-site/:siteId', async (req, res) => {
     }
 
     if (!nbSiteId) {
-      return res.status(400).json({ error: 'This site is not linked to a NetBox site.' });
+      const err = new Error('This site is not linked to a NetBox site.');
+      err.statusCode = 400;
+      throw err;
     }
 
     const { url: baseUrl } = getNetboxConfig();
@@ -375,10 +393,16 @@ router.post('/sync-site/:siteId', async (req, res) => {
         }
       });
 
-      // Keep manual nodes that do not belong to NetBox
+      // Keep ONLY purely manual nodes (not linked to NetBox); stale NetBox devices & stale remote_peers are removed
+      const finalNodeIdSet = new Set(finalSiteNodes.map((n) => n.id));
       existingNodes.forEach(n => {
-        if (!n.netboxDeviceId) {
+        const isManualOnly = !n.netboxDeviceId && !(n.type === 'remote_peer' && n.remoteSiteSlug);
+        if (!finalNodeIdSet.has(n.id) && isManualOnly) {
           finalSiteNodes.push(n);
+          finalNodeIdSet.add(n.id);
+        } else if (!finalNodeIdSet.has(n.id)) {
+          db.prepare('DELETE FROM links WHERE sourceId = ? OR targetId = ?').run(n.id, n.id);
+          db.prepare('DELETE FROM nodes WHERE id = ?').run(n.id);
         }
       });
 
@@ -411,6 +435,7 @@ router.post('/sync-site/:siteId', async (req, res) => {
         }
       });
 
+      // Replace ALL NetBox-managed links (intra-site & inter-site) so deleted NetBox cables disappear from both sites
       db.prepare('DELETE FROM links WHERE siteId = ? AND netboxCableId IS NOT NULL').run(site.id);
 
       const insertLinkStmt = db.prepare(`
@@ -461,10 +486,79 @@ router.post('/sync-site/:siteId', async (req, res) => {
 
     syncTx();
     const updatedLinks = db.prepare('SELECT * FROM links WHERE siteId = ?').all(site.id);
-    res.json({ success: true, nodes: finalSiteNodes, links: updatedLinks });
+    return { siteId: site.id, nodes: finalSiteNodes, links: updatedLinks };
+}
+
+// POST /api/netbox/sync-site/:siteId
+// Smart Re-Sync: preserves manual (x, y) coordinates & zones while updating NetBox statuses, metadata, and new devices/cables
+router.post('/sync-site/:siteId', async (req, res) => {
+  try {
+    const result = await performSiteNetboxSync(req.params.siteId);
+    res.json({ success: true, ...result });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(err.statusCode || 400).json({ error: err.message });
   }
 });
 
+let isAutoSyncAllRunning = false;
+let lastAutoSyncAllAt = 0;
+let autoSyncTimer = null;
+
+async function syncAllNetboxLinkedSites() {
+  if (isAutoSyncAllRunning) return;
+  const cfg = getNetboxConfig();
+  if (!cfg.autoSyncEnabled || !cfg.url || !cfg.token) return;
+
+  isAutoSyncAllRunning = true;
+  try {
+    const linkedSites = db
+      .prepare("SELECT id FROM sites WHERE netboxSiteId IS NOT NULL OR (netboxSiteSlug IS NOT NULL AND netboxSiteSlug != '')")
+      .all();
+
+    for (const s of linkedSites) {
+      try {
+        await performSiteNetboxSync(s.id);
+      } catch (_) {
+        // Skip individual site error and continue with remaining sites
+      }
+    }
+    lastAutoSyncAllAt = Date.now();
+  } finally {
+    isAutoSyncAllRunning = false;
+  }
+}
+
+function restartNetboxAutoSyncLoop() {
+  if (autoSyncTimer) {
+    clearInterval(autoSyncTimer);
+    autoSyncTimer = null;
+  }
+  const cfg = getNetboxConfig();
+  if (!cfg.autoSyncEnabled) return;
+  const intervalMs = Math.min(3600, Math.max(5, cfg.syncIntervalSec || 10)) * 1000;
+  autoSyncTimer = setInterval(() => {
+    syncAllNetboxLinkedSites().catch(() => {});
+  }, intervalMs);
+}
+
+router.get('/auto-sync-status', (req, res) => {
+  const cfg = getNetboxConfig();
+  res.json({
+    enabled: cfg.autoSyncEnabled,
+    intervalSec: cfg.syncIntervalSec,
+    isRunning: isAutoSyncAllRunning,
+    lastAutoSyncAllAt
+  });
+});
+
+// Start dynamic background NetBox synchronization loop
+restartNetboxAutoSyncLoop();
+
+// Initial background sync 4 seconds after server startup
+setTimeout(() => {
+  syncAllNetboxLinkedSites().catch(() => {});
+}, 4000);
+
+router.performSiteNetboxSync = performSiteNetboxSync;
+router.syncAllNetboxLinkedSites = syncAllNetboxLinkedSites;
 module.exports = router;
