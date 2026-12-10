@@ -16,7 +16,7 @@ const getNetboxConfig = () => ({
   url: getSetting('netbox_url', '').replace(/\/+$/, ''),
   token: getSetting('netbox_token', ''),
   autoSyncEnabled: getSetting('netbox_auto_sync_enabled', '1') !== '0',
-  syncIntervalSec: Math.min(3600, Math.max(5, Number(getSetting('netbox_sync_interval_sec', '10')) || 10))
+  syncIntervalSec: Math.min(3600, Math.max(5, Number(getSetting('netbox_sync_interval_sec', '60')) || 60))
 });
 
 // Feature flag helper for optional future modules (zabbix, ping, audit)

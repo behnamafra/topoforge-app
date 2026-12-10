@@ -224,7 +224,8 @@ router.post('/import-site', async (req, res) => {
         targetPort: l.targetPort,
         capacity: l.capacity,
         label: l.label,
-        netboxCableId: l.netboxCableId
+        netboxCableId: l.netboxCableId,
+        netboxCableIds: l.netboxCableIds || ''
       }));
 
     const insertTx = db.transaction(() => {
@@ -251,6 +252,8 @@ router.post('/import-site', async (req, res) => {
           n.remoteSiteId, n.remoteSiteName, n.remoteSiteSlug, n.remoteNodeId, n.remoteDeviceType
         );
       });
+      db.prepare("UPDATE nodes SET origin = 'netbox', updatedAt = ? WHERE siteId = ?").run(Date.now(), newSite.id);
+      db.prepare('UPDATE links SET updatedAt = ? WHERE siteId = ?').run(Date.now(), newSite.id);
 
       // Back-link any existing remote_peer nodes in other sites that point to this newly imported site/devices
       createdNodes.forEach(n => {
@@ -264,13 +267,13 @@ router.post('/import-site', async (req, res) => {
       });
 
       const insertLinkStmt = db.prepare(`
-        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, netboxCableIds)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       createdLinks.forEach(l => {
         insertLinkStmt.run(
           l.id, l.siteId, l.sourceId, l.targetId, l.type,
-          l.sourcePort, l.targetPort, l.capacity, l.label, l.netboxCableId
+          l.sourcePort, l.targetPort, l.capacity, l.label, l.netboxCableId, l.netboxCableIds
         );
       });
     });
@@ -282,8 +285,30 @@ router.post('/import-site', async (req, res) => {
   }
 });
 
+// --- Sync safety knobs ---
+// Rows written by a user after a sync started are never deleted by that sync (stale snapshot guard).
+const SYNC_CLOCK_SKEW_MS = 2000;
+// A NetBox-linked row missing from NetBox is only deleted after it was missing in >= 2 syncs AND this long.
+const SYNC_DELETE_GRACE_MS = Number.isFinite(Number(process.env.TOPOFORGE_SYNC_GRACE_MS)) && process.env.TOPOFORGE_SYNC_GRACE_MS !== ''
+  ? Number(process.env.TOPOFORGE_SYNC_GRACE_MS)
+  : 2 * 60 * 1000;
+
+// One sync per site at a time (manual + auto sync used to race and could duplicate nodes)
+const siteSyncLocks = new Map();
+function performSiteNetboxSync(siteId) {
+  const prev = siteSyncLocks.get(siteId) || Promise.resolve();
+  const run = prev.catch(() => {}).then(() => performSiteNetboxSyncUnlocked(siteId));
+  siteSyncLocks.set(siteId, run);
+  run.finally(() => {
+    if (siteSyncLocks.get(siteId) === run) siteSyncLocks.delete(siteId);
+  }).catch(() => {});
+  return run;
+}
+
 // Reusable helper to synchronize a single TopoForge site with NetBox
-async function performSiteNetboxSync(siteId) {
+async function performSiteNetboxSyncUnlocked(siteId) {
+  const syncStartedAt = Date.now(); // taken BEFORE the NetBox snapshot
+  const protectedAfter = syncStartedAt - SYNC_CLOCK_SKEW_MS;
   const site = db.prepare('SELECT * FROM sites WHERE id = ?').get(siteId);
   if (!site) {
     const err = new Error('Site not found');
@@ -325,7 +350,7 @@ async function performSiteNetboxSync(siteId) {
         if (existing) {
           db.prepare(`
             UPDATE nodes
-            SET name = ?, description = ?, url = ?, netboxStatus = ?, netboxIp = ?, netboxRack = ?, netboxModel = ?
+            SET name = ?, description = ?, url = ?, netboxStatus = ?, netboxIp = ?, netboxRack = ?, netboxModel = ?, missingSince = NULL
             WHERE id = ?
           `).run(
             nbNode.name,
@@ -387,6 +412,7 @@ async function performSiteNetboxSync(siteId) {
             created.netboxDeviceId, created.netboxStatus, created.netboxIp, created.netboxRack, created.netboxModel,
             created.remoteSiteId, created.remoteSiteName, created.remoteSiteSlug, created.remoteNodeId, created.remoteDeviceType
           );
+          db.prepare("UPDATE nodes SET origin = 'netbox', updatedAt = ? WHERE id = ?").run(syncStartedAt, newId);
 
           nbDevToNodeId[nbNode.nbDeviceId] = newId;
           finalSiteNodes.push(created);
@@ -394,93 +420,178 @@ async function performSiteNetboxSync(siteId) {
       });
 
       // Keep ONLY purely manual nodes (not linked to NetBox); stale NetBox devices & stale remote_peers are removed
+      const draftLinks = db.prepare('SELECT sourceId, targetId FROM links WHERE siteId = ? AND netboxCableId IS NULL').all(site.id);
+      const draftConnectedNodeIds = new Set();
+      draftLinks.forEach((dl) => {
+        draftConnectedNodeIds.add(dl.sourceId);
+        draftConnectedNodeIds.add(dl.targetId);
+      });
+
+      // Re-read inside the transaction: rows created while we were waiting on NetBox must be seen here
+      const currentNodes = db.prepare('SELECT * FROM nodes WHERE siteId = ?').all(site.id);
       const finalNodeIdSet = new Set(finalSiteNodes.map((n) => n.id));
-      existingNodes.forEach(n => {
+      const keepNode = (n) => {
+        finalSiteNodes.push(n);
+        finalNodeIdSet.add(n.id);
+      };
+      currentNodes.forEach(n => {
+        if (finalNodeIdSet.has(n.id)) return;
         const isManualOnly = !n.netboxDeviceId && !(n.type === 'remote_peer' && n.remoteSiteSlug);
-        if (!finalNodeIdSet.has(n.id) && isManualOnly) {
-          finalSiteNodes.push(n);
-          finalNodeIdSet.add(n.id);
-        } else if (!finalNodeIdSet.has(n.id)) {
+        const hasDraftLink = draftConnectedNodeIds.has(n.id);
+        const isUserPeer = n.type === 'remote_peer' && n.origin === 'user';
+        const touchedDuringSync = Number(n.updatedAt || 0) >= protectedAfter;
+
+        // A draft link (no NetBox cable) only protects remote peers. A real NetBox device that was
+        // deleted in NetBox must go away even if it still has port-less draft links attached.
+        const draftProtects = hasDraftLink && n.type === 'remote_peer';
+
+        if (isManualOnly || draftProtects || isUserPeer || touchedDuringSync) {
+          keepNode(n);
+          return;
+        }
+
+        // Missing from NetBox: soft-delete first, hard-delete only after grace period
+        if (!n.missingSince) {
+          db.prepare('UPDATE nodes SET missingSince = ? WHERE id = ?').run(syncStartedAt, n.id);
+          keepNode({ ...n, missingSince: syncStartedAt });
+        } else if (syncStartedAt - Number(n.missingSince) < SYNC_DELETE_GRACE_MS) {
+          keepNode(n);
+        } else {
           db.prepare('DELETE FROM links WHERE sourceId = ? OR targetId = ?').run(n.id, n.id);
           db.prepare('DELETE FROM nodes WHERE id = ?').run(n.id);
         }
       });
 
-      // Preserve custom visual styles (color, lineStyle, dashStyle, usedBandwidth) on NetBox-managed links
+      // Upsert NetBox-managed links IN PLACE so link ids stay stable across syncs.
+      // (Previously every sync deleted & re-inserted all links with new UUIDs, which broke
+      //  open LinkModals, undo/redo history, and silently dropped user edits.)
+      const parseIds = (raw, single) => {
+        const set = new Set();
+        String(raw || '').split(',').forEach((p) => {
+          const n = Number(p.trim());
+          if (Number.isFinite(n) && n > 0) set.add(n);
+        });
+        const s1 = Number(single);
+        if (Number.isFinite(s1) && s1 > 0) set.add(s1);
+        return set;
+      };
+      const normPort = (p) => (p || '').trim().toLowerCase();
+      const portsKeyOf = (aId, aPort, bId, bPort) =>
+        [`${aId}:${normPort(aPort)}`, `${bId}:${normPort(bPort)}`].sort().join('::');
+      const pairKeyOf = (aId, bId) => [aId, bId].sort().join('::');
+
       const existingNbLinks = db
         .prepare('SELECT * FROM links WHERE siteId = ? AND netboxCableId IS NOT NULL')
         .all(site.id);
-      const savedLinkStylesByKey = new Map();
-      existingNbLinks.forEach((oldL) => {
-        const pairKey = [oldL.sourceId, oldL.targetId].sort().join('::');
-        const portsKey = [
-          `${oldL.sourceId}:${(oldL.sourcePort || '').trim().toLowerCase()}`,
-          `${oldL.targetId}:${(oldL.targetPort || '').trim().toLowerCase()}`
-        ].sort().join('::');
-        const styleObj = {
-          lineStyle: oldL.lineStyle || 'straight',
-          color: oldL.color || '',
-          dashStyle: oldL.dashStyle || 'solid',
-          usedBandwidth: oldL.usedBandwidth || '',
-          sourceMemberPorts: oldL.sourceMemberPorts || '',
-          targetMemberPorts: oldL.targetMemberPorts || '',
-          swappedPorts: false
-        };
-        if (oldL.netboxCableId && oldL.netboxCableId !== 1) {
-          savedLinkStylesByKey.set(`cable:${oldL.netboxCableId}`, styleObj);
-        }
-        savedLinkStylesByKey.set(`ports:${portsKey}`, styleObj);
-        if (!savedLinkStylesByKey.has(`pair:${pairKey}:${oldL.type || 'standard'}`)) {
-          savedLinkStylesByKey.set(`pair:${pairKey}:${oldL.type || 'standard'}`, styleObj);
-        }
-      });
+      const existingInfo = existingNbLinks.map((oldL) => ({
+        row: oldL,
+        cableIds: parseIds(oldL.netboxCableIds, oldL.netboxCableId),
+        portsKey: portsKeyOf(oldL.sourceId, oldL.sourcePort, oldL.targetId, oldL.targetPort),
+        pairTypeKey: `${pairKeyOf(oldL.sourceId, oldL.targetId)}:${oldL.type || 'standard'}`
+      }));
+      const claimedIds = new Set();
 
-      // Replace ALL NetBox-managed links (intra-site & inter-site) so deleted NetBox cables disappear from both sites
-      db.prepare('DELETE FROM links WHERE siteId = ? AND netboxCableId IS NOT NULL').run(site.id);
+      const findMatch = (cableIds, portsKey, pairTypeKey) => {
+        const free = existingInfo.filter((e) => !claimedIds.has(e.row.id));
+        // 1) Same NetBox cable(s)  2) Same endpoints+ports  3) Same device pair & link type
+        return (
+          free.find((e) => [...cableIds].some((c) => e.cableIds.has(c))) ||
+          free.find((e) => e.portsKey === portsKey) ||
+          free.find((e) => e.pairTypeKey === pairTypeKey) ||
+          null
+        );
+      };
 
       const insertLinkStmt = db.prepare(`
-        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, netboxCableIds, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts, updatedAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const updateLinkStmt = db.prepare(`
+        UPDATE links
+        SET sourceId = ?, targetId = ?, type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?,
+            netboxCableId = ?, netboxCableIds = ?, sourceMemberPorts = ?, targetMemberPorts = ?, missingSince = NULL
+        WHERE id = ?
       `);
 
-      extractedLinks.forEach(l => {
+      extractedLinks.forEach((l) => {
         const srcId = nbDevToNodeId[l.sourceNbDeviceId];
         const dstId = nbDevToNodeId[l.targetNbDeviceId];
         if (!srcId || !dstId) return;
 
-        const pairKey = [srcId, dstId].sort().join('::');
-        const portsKey = [
-          `${srcId}:${(l.sourcePort || '').trim().toLowerCase()}`,
-          `${dstId}:${(l.targetPort || '').trim().toLowerCase()}`
-        ].sort().join('::');
+        const cableIds = parseIds(l.netboxCableIds, l.netboxCableId);
+        const primaryCableId = Number(l.netboxCableId) || [...cableIds][0] || null;
+        if (!primaryCableId) return; // never invent a cable id (old code used a fake "1")
+        const cableIdsStr = [...cableIds].join(',');
+        const linkType = l.type || 'standard';
+        const match = findMatch(
+          cableIds,
+          portsKeyOf(srcId, l.sourcePort, dstId, l.targetPort),
+          `${pairKeyOf(srcId, dstId)}:${linkType}`
+        );
 
-        const prevStyle =
-          (l.netboxCableId && savedLinkStylesByKey.get(`cable:${l.netboxCableId}`)) ||
-          savedLinkStylesByKey.get(`ports:${portsKey}`) ||
-          savedLinkStylesByKey.get(`pair:${pairKey}:${l.type || 'standard'}`) ||
-          {};
+        if (match) {
+          claimedIds.add(match.row.id);
+          const old = match.row;
+          // Keep the orientation the user drew; swap NetBox's canonical ends if reversed
+          const reversed = old.sourceId === dstId && old.targetId === srcId;
+          const sId = reversed ? dstId : srcId;
+          const tId = reversed ? srcId : dstId;
+          const sPort = reversed ? l.targetPort : l.sourcePort;
+          const tPort = reversed ? l.sourcePort : l.targetPort;
+          const sMembers = old.sourceMemberPorts || (linkType === 'port-channel' ? sPort || '' : '');
+          const tMembers = old.targetMemberPorts || (linkType === 'port-channel' ? tPort || '' : '');
+          const label = l.label || old.label || '';
 
-        const defaultMembersSrc = l.type === 'port-channel' ? (l.sourcePort || '') : '';
-        const defaultMembersDst = l.type === 'port-channel' ? (l.targetPort || '') : '';
+          const unchanged =
+            old.sourceId === sId && old.targetId === tId && (old.type || 'standard') === linkType &&
+            (old.sourcePort || '') === (sPort || '') && (old.targetPort || '') === (tPort || '') &&
+            (old.capacity || '') === (l.capacity || '') && (old.label || '') === label &&
+            Number(old.netboxCableId) === primaryCableId && (old.netboxCableIds || '') === cableIdsStr &&
+            (old.sourceMemberPorts || '') === sMembers && (old.targetMemberPorts || '') === tMembers &&
+            !old.missingSince;
+
+          if (!unchanged) {
+            updateLinkStmt.run(
+              sId, tId, linkType, sPort || '', tPort || '', l.capacity || '', label,
+              primaryCableId, cableIdsStr, sMembers, tMembers, old.id
+            );
+          }
+          return;
+        }
 
         insertLinkStmt.run(
           crypto.randomUUID(),
           site.id,
           srcId,
           dstId,
-          l.type,
-          l.sourcePort,
-          l.targetPort,
-          l.capacity,
-          l.label,
-          l.netboxCableId || 1,
-          prevStyle.lineStyle || 'straight',
-          prevStyle.color || '',
-          prevStyle.dashStyle || 'solid',
-          prevStyle.usedBandwidth || '',
-          prevStyle.sourceMemberPorts || defaultMembersSrc,
-          prevStyle.targetMemberPorts || defaultMembersDst
+          linkType,
+          l.sourcePort || '',
+          l.targetPort || '',
+          l.capacity || '',
+          l.label || '',
+          primaryCableId,
+          cableIdsStr,
+          'straight',
+          '',
+          'solid',
+          '',
+          linkType === 'port-channel' ? l.sourcePort || '' : '',
+          linkType === 'port-channel' ? l.targetPort || '' : '',
+          syncStartedAt
         );
+      });
+
+      // NetBox-managed links whose cables are gone: protect fresh edits, soft-delete, then delete after grace
+      const deleteLinkStmt = db.prepare('DELETE FROM links WHERE id = ?');
+      const markMissingStmt = db.prepare('UPDATE links SET missingSince = ? WHERE id = ?');
+      existingInfo.forEach((e) => {
+        if (claimedIds.has(e.row.id)) return;
+        if (Number(e.row.updatedAt || 0) >= protectedAfter) return; // written while we were syncing
+        if (!e.row.missingSince) {
+          markMissingStmt.run(syncStartedAt, e.row.id);
+        } else if (syncStartedAt - Number(e.row.missingSince) >= SYNC_DELETE_GRACE_MS) {
+          deleteLinkStmt.run(e.row.id);
+        }
       });
     });
 
@@ -506,6 +617,9 @@ let autoSyncTimer = null;
 
 async function syncAllNetboxLinkedSites() {
   if (isAutoSyncAllRunning) return;
+  if (global.__topoforgeLastAdminEditAt && Date.now() - global.__topoforgeLastAdminEditAt < 45000) {
+    return;
+  }
   const cfg = getNetboxConfig();
   if (!cfg.autoSyncEnabled || !cfg.url || !cfg.token) return;
 

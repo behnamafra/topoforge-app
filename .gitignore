@@ -9,3 +9,6 @@ src_backup_*/
 *.sqlite
 *.sqlite3
 *.tar.gz
+backend/.patch-backup-*/
+topoforge-fix-*.sh
+topoforge-diagnose-node.sh

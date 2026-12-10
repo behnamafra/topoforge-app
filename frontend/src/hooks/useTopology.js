@@ -149,6 +149,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     let cancelled = false;
 
     const runPoll = async () => {
+      if (window.__topoforgeIsEditing) return;
       try {
         const [nodesResp, linksResp] = await Promise.all([
           apiFetch('/nodes'),

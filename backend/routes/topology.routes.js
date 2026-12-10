@@ -5,8 +5,24 @@ const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, 
 
 const router = express.Router();
 
-// Ensure links table supports storing multiple NetBox cable IDs for Port-Channels
-try { db.exec("ALTER TABLE links ADD COLUMN netboxCableIds TEXT DEFAULT ''"); } catch (_) {}
+// Track last topology edit timestamp so Background Auto-Sync pauses during active editing
+router.use((req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    global.__topoforgeLastAdminEditAt = Date.now();
+  }
+  next();
+});
+
+// netboxCableIds column is now created by db/database.js (ensureColumn)
+
+// Lazy accessor to avoid load-order coupling with netbox.routes.js
+const getNetboxRouter = () => {
+  try {
+    return require('./netbox.routes');
+  } catch (_) {
+    return null;
+  }
+};
 
 // --- Sites ---
 router.get('/sites', requireAuth, (req, res) => {
@@ -199,6 +215,9 @@ router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
     remoteSiteId, remoteSiteName, remoteSiteSlug, remoteNodeId, remoteDeviceType
   );
 
+  // Created in TopoForge by a user -> protected from sync race & never auto-removed if it's a remote peer
+  db.prepare("UPDATE nodes SET updatedAt = ?, origin = 'user' WHERE id = ?").run(Date.now(), id);
+
   const savedNode = db.prepare('SELECT * FROM nodes WHERE id = ?').get(id);
   res.json({ success: true, node: savedNode, netboxSync });
 });
@@ -260,6 +279,7 @@ router.put('/nodes/:id', requireAuth, requireAdmin, (req, res) => {
       );
     }
   }
+  db.prepare('UPDATE nodes SET updatedAt = ? WHERE id = ?').run(Date.now(), req.params.id);
   res.json({ success: true });
 });
 
@@ -307,7 +327,8 @@ router.delete('/nodes/:id', requireAuth, requireAdmin, async (req, res) => {
   deleteNodeTx(req.params.id);
 
   const syncedSites = [];
-  if (typeof netboxRouter.performSiteNetboxSync === 'function') {
+  const netboxRouter = getNetboxRouter();
+  if (netboxRouter && typeof netboxRouter.performSiteNetboxSync === 'function') {
     for (const sId of affectedSiteIds) {
       try {
         const syncRes = await netboxRouter.performSiteNetboxSync(sId);
@@ -348,6 +369,7 @@ router.post('/links', requireAuth, requireAdmin, async (req, res) => {
     INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts);
+  db.prepare('UPDATE links SET updatedAt = ? WHERE id = ?').run(Date.now(), id);
 
   let finalCableId = netboxCableId;
   let netboxSync = { status: 'skipped' };
@@ -358,7 +380,7 @@ router.post('/links', requireAuth, requireAdmin, async (req, res) => {
     if (netboxSync.cableId) {
       finalCableId = netboxSync.cableId;
       const allCableIdsStr = Array.isArray(netboxSync.cableIds) ? netboxSync.cableIds.join(',') : String(finalCableId);
-      db.prepare('UPDATE links SET netboxCableId = ?, netboxCableIds = ? WHERE id = ?').run(finalCableId, allCableIdsStr, id);
+      db.prepare('UPDATE links SET netboxCableId = ?, netboxCableIds = ?, updatedAt = ? WHERE id = ?').run(finalCableId, allCableIdsStr, Date.now(), id);
     }
   } catch (err) {
     netboxSync = { status: 'error', message: err.message };
@@ -382,9 +404,15 @@ router.put('/links/:id', requireAuth, requireAdmin, async (req, res) => {
     targetMemberPorts = ''
   } = req.body;
 
-  db.prepare(`
+  const updateResult = db.prepare(`
     UPDATE links SET type = ?, sourcePort = ?, targetPort = ?, capacity = ?, label = ?, lineStyle = ?, color = ?, dashStyle = ?, usedBandwidth = ?, sourceMemberPorts = ?, targetMemberPorts = ? WHERE id = ?
   `).run(type, sourcePort, targetPort, capacity, label, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts, req.params.id);
+
+  // Never report success for an edit that touched nothing (e.g. stale link id)
+  if (updateResult.changes === 0) {
+    return res.status(404).json({ error: 'Link not found. It may have been changed by NetBox sync; reload and try again.' });
+  }
+  db.prepare('UPDATE links SET updatedAt = ?, missingSince = NULL WHERE id = ?').run(Date.now(), req.params.id);
 
   const updatedLink = db.prepare('SELECT * FROM links WHERE id = ?').get(req.params.id);
   let finalCableId = updatedLink?.netboxCableId || null;
@@ -396,7 +424,7 @@ router.put('/links/:id', requireAuth, requireAdmin, async (req, res) => {
       if (netboxSync.cableId) {
         finalCableId = netboxSync.cableId;
         const allCableIdsStr = Array.isArray(netboxSync.cableIds) ? netboxSync.cableIds.join(',') : String(finalCableId);
-        db.prepare('UPDATE links SET netboxCableId = ?, netboxCableIds = ? WHERE id = ?').run(finalCableId, allCableIdsStr, req.params.id);
+        db.prepare('UPDATE links SET netboxCableId = ?, netboxCableIds = ?, updatedAt = ? WHERE id = ?').run(finalCableId, allCableIdsStr, Date.now(), req.params.id);
       }
     } catch (err) {
       netboxSync = { status: 'error', message: err.message };

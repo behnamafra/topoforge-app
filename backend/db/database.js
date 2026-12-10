@@ -118,6 +118,17 @@ ensureColumn('links', 'dashStyle', "TEXT DEFAULT 'solid'");
 ensureColumn('links', 'usedBandwidth', "TEXT DEFAULT ''");
 ensureColumn('links', 'sourceMemberPorts', "TEXT DEFAULT ''");
 ensureColumn('links', 'targetMemberPorts', "TEXT DEFAULT ''");
+ensureColumn('links', 'netboxCableIds', "TEXT DEFAULT ''");
+
+// Sync safety (race guard + soft-delete):
+//  updatedAt    -> last time a user (or a sync) wrote the row; sync never deletes rows touched after it started
+//  missingSince -> first sync that did not find the row in NetBox; row is deleted only after a grace period
+//  origin       -> 'user' (created in TopoForge) | 'netbox' (created by import/sync) | '' (legacy)
+ensureColumn('nodes', 'updatedAt', 'INTEGER DEFAULT 0');
+ensureColumn('nodes', 'missingSince', 'INTEGER DEFAULT NULL');
+ensureColumn('nodes', 'origin', "TEXT DEFAULT ''");
+ensureColumn('links', 'updatedAt', 'INTEGER DEFAULT 0');
+ensureColumn('links', 'missingSince', 'INTEGER DEFAULT NULL');
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS audit_logs (

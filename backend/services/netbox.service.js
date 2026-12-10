@@ -388,10 +388,12 @@ async function buildTopologyFromNetbox(nbSiteId, baseUrl) {
         srcLag,
         dstLag,
         members: [],
-        cableId: cable.id
+        cableId: cable.id,
+        cableIds: []
       });
     }
 
+    linkGroups.get(groupKey).cableIds.push(Number(cable.id));
     linkGroups.get(groupKey).members.push({
       srcPort: srcIface?.name || '',
       dstPort: dstIface?.name || '',
@@ -417,7 +419,8 @@ async function buildTopologyFromNetbox(nbSiteId, baseUrl) {
         targetPort: dstPorts,
         capacity: formatInterfaceSpeed(totalSpeedKbps),
         label: poLabel,
-        netboxCableId: group.cableId
+        netboxCableId: group.cableId,
+        netboxCableIds: group.cableIds.join(',')
       });
     } else {
       const member = group.members[0];
@@ -429,7 +432,8 @@ async function buildTopologyFromNetbox(nbSiteId, baseUrl) {
         targetPort: member?.dstPort || '',
         capacity: formatInterfaceSpeed(member?.speedKbps || 0),
         label: '',
-        netboxCableId: group.cableId
+        netboxCableId: group.cableId,
+        netboxCableIds: String(group.cableId)
       });
     }
   });

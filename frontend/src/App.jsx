@@ -267,6 +267,7 @@ export default function App() {
     setSshSessions([]);
     setActiveSshSessionId(null);
     setIsSshMinimized(false);
+    try { localStorage.removeItem('topoforge_web_ssh_tabs_v1'); } catch (_) {}
     setEditingNode(null);
     setEditingLink(null);
     setEditingZone(null);
@@ -1255,7 +1256,16 @@ export default function App() {
     ]
   );
 
-  const [sshSessions, setSshSessions] = useState([]);
+  const [sshSessions, setSshSessions] = useState(() => {
+    try {
+      const raw = localStorage.getItem('topoforge_web_ssh_tabs_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed?.sessions) ? parsed.sessions : [];
+    } catch (_) {
+      return [];
+    }
+  });
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [zabbixModalOpen, setZabbixModalOpen] = useState(false);
   const [zabbixData, setZabbixData] = useState(null);
@@ -1368,8 +1378,55 @@ export default function App() {
     },
     [isAdmin, showToast]
   );
-  const [activeSshSessionId, setActiveSshSessionId] = useState(null);
-  const [isSshMinimized, setIsSshMinimized] = useState(false);
+  const [activeSshSessionId, setActiveSshSessionId] = useState(() => {
+    try {
+      const raw = localStorage.getItem('topoforge_web_ssh_tabs_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?.activeSessionId || null;
+    } catch (_) {
+      return null;
+    }
+  });
+  const [isSshMinimized, setIsSshMinimized] = useState(() => {
+    try {
+      const raw = localStorage.getItem('topoforge_web_ssh_tabs_v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return Boolean(parsed?.isMinimized);
+    } catch (_) {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (sshSessions.length === 0) {
+        localStorage.removeItem('topoforge_web_ssh_tabs_v1');
+      } else {
+        const compactSessions = sshSessions.map((s) => ({
+          id: s.id,
+          node: s.node
+            ? {
+                id: s.node.id,
+                name: s.node.name,
+                type: s.node.type,
+                siteId: s.node.siteId,
+                netboxIp: s.node.netboxIp || '',
+                url: s.node.url || '',
+                description: s.node.description || ''
+              }
+            : null
+        }));
+        localStorage.setItem(
+          'topoforge_web_ssh_tabs_v1',
+          JSON.stringify({
+            sessions: compactSessions,
+            activeSessionId: activeSshSessionId,
+            isMinimized: isSshMinimized
+          })
+        );
+      }
+    } catch (_) {}
+  }, [sshSessions, activeSshSessionId, isSshMinimized]);
 
   const handleOpenWebSsh = useCallback((node = null) => {
     const id = `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1498,6 +1555,21 @@ export default function App() {
       topology
     ]
   );
+
+    // Pause Background Auto-Sync polling while user is editing modals or drawing a link
+  useEffect(() => {
+    window.__topoforgeIsEditing = Boolean(
+      editingNode ||
+      editingLink ||
+      editingZone ||
+      editingAnnotation ||
+      remotePeerModal ||
+      connectingState
+    );
+    return () => {
+      window.__topoforgeIsEditing = false;
+    };
+  }, [editingNode, editingLink, editingZone, editingAnnotation, remotePeerModal, connectingState]);
 
   // --- Global Keyboard Shortcuts (Ctrl+K, Space, Escape, Delete) ---
   useEffect(() => {
