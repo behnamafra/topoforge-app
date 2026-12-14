@@ -13,6 +13,69 @@ const getAuthSecret = () => {
 
 const AUTH_SECRET = getAuthSecret();
 
+// ---- Sessions: sign-out after inactivity -------------------------------------------------
+// Every sign-in creates a row; the token carries its id (sid). The browser reports real user
+// activity (keyboard, mouse, touch) at most once a minute via POST /api/auth/activity; background
+// polling does not count. requireAuth ends a session that has been idle longer than the limit.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS auth_sessions (
+    id TEXT PRIMARY KEY,
+    userId TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    lastActivity INTEGER NOT NULL,
+    endedAt INTEGER DEFAULT NULL,
+    endReason TEXT DEFAULT NULL,
+    ipAddress TEXT DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(userId);
+`);
+
+const TOKEN_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+const IDLE_DEFAULT_MIN = 30;
+const IDLE_MAX_MIN = 1440;
+// The browser signs out at the limit; the server allows this much more, because activity is
+// reported at most once a minute and a request may already be on its way.
+const SERVER_GRACE_MS = 2 * 60 * 1000;
+
+/** Minutes of inactivity before sign-out; 0 = never. */
+const getIdleMinutes = () => {
+  const raw = getSetting('session_idle_minutes', '');
+  if (raw === '') return IDLE_DEFAULT_MIN;
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 0) return IDLE_DEFAULT_MIN;
+  return Math.min(n, IDLE_MAX_MIN);
+};
+
+const setIdleMinutes = (minutes) => {
+  const n = Math.floor(Number(minutes));
+  if (!Number.isFinite(n) || n < 0 || n > IDLE_MAX_MIN || (n > 0 && n < 5)) {
+    throw new Error(`Inactivity limit must be 0 (never) or 5-${IDLE_MAX_MIN} minutes`);
+  }
+  setSetting('session_idle_minutes', String(n));
+  return n;
+};
+
+const createSession = (user, ipAddress = '') => {
+  const now = Date.now();
+  // housekeeping: sessions whose tokens have expired anyway
+  db.prepare('DELETE FROM auth_sessions WHERE createdAt < ?').run(now - TOKEN_LIFETIME_MS - 24 * 60 * 60 * 1000);
+  const id = crypto.randomUUID();
+  db.prepare('INSERT INTO auth_sessions (id, userId, createdAt, lastActivity, ipAddress) VALUES (?, ?, ?, ?, ?)')
+    .run(id, user.id, now, now, String(ipAddress || ''));
+  return id;
+};
+
+const touchSession = (sid) => {
+  const now = Date.now();
+  db.prepare('UPDATE auth_sessions SET lastActivity = ? WHERE id = ? AND endedAt IS NULL').run(now, sid);
+  return now;
+};
+
+const endSession = (sid, reason) => {
+  db.prepare('UPDATE auth_sessions SET endedAt = ?, endReason = ? WHERE id = ? AND endedAt IS NULL')
+    .run(Date.now(), String(reason || 'logout'), sid);
+};
+
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -28,12 +91,13 @@ const verifyPassword = (password, storedHash) => {
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
 };
 
-const signToken = (user) => {
+const signToken = (user, sid) => {
   const payload = {
     id: user.id,
     username: user.username,
     role: user.role,
-    exp: Date.now() + 7 * 24 * 60 * 60 * 1000 // 7 days
+    sid,
+    exp: Date.now() + TOKEN_LIFETIME_MS // 7 days, unless idle sign-out ends it earlier
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signature = crypto
@@ -85,13 +149,43 @@ const requireAuth = (req, res, next) => {
   if (!decoded) {
     return res.status(401).json({ error: 'Authentication required' });
   }
+  // tokens from before 7.1.0 carry no session id: sign in once more
+  if (!decoded.sid) {
+    return res.status(401).json({ error: 'Please sign in again', code: 'SESSION_ENDED' });
+  }
 
   const dbUser = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(decoded.id);
   if (!dbUser) {
     return res.status(401).json({ error: 'User account no longer exists' });
   }
 
+  const session = db.prepare('SELECT * FROM auth_sessions WHERE id = ? AND userId = ?').get(decoded.sid, decoded.id);
+  if (!session || session.endedAt) {
+    const idle = session?.endReason === 'idle';
+    return res.status(401).json({
+      error: idle ? 'Signed out after inactivity' : 'Session ended. Please sign in again.',
+      code: idle ? 'SESSION_IDLE' : 'SESSION_ENDED'
+    });
+  }
+
+  const idleMin = getIdleMinutes();
+  if (idleMin > 0 && Date.now() - session.lastActivity > idleMin * 60 * 1000 + SERVER_GRACE_MS) {
+    endSession(session.id, 'idle');
+    // lazy require: auditLog.service requires the database module too
+    require('../services/auditLog.service').recordAuditLog({
+      username: dbUser.username,
+      userRole: dbUser.role,
+      ipAddress: req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket?.remoteAddress || '',
+      category: 'auth',
+      action: 'SESSION_IDLE',
+      targetName: dbUser.username,
+      details: `Signed out after ${idleMin} min of inactivity`
+    });
+    return res.status(401).json({ error: 'Signed out after inactivity', code: 'SESSION_IDLE' });
+  }
+
   req.user = dbUser;
+  req.session = session;
   next();
 };
 
@@ -109,5 +203,10 @@ module.exports = {
   verifyToken,
   seedDefaultAdmin,
   requireAuth,
-  requireAdmin
+  requireAdmin,
+  getIdleMinutes,
+  setIdleMinutes,
+  createSession,
+  touchSession,
+  endSession
 };

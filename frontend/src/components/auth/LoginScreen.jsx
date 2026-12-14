@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Network, Lock, AlertCircle } from 'lucide-react';
+import { Network, Lock, AlertCircle, Clock } from 'lucide-react';
 
-export default function LoginScreen({ onLogin, error, submitting }) {
+export default function LoginScreen({ onLogin, error, submitting, notice }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
@@ -26,6 +26,13 @@ export default function LoginScreen({ onLogin, error, submitting }) {
             Sign in to view or manage your network topologies
           </p>
         </div>
+
+        {notice && !error && (
+          <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs flex items-center gap-2">
+            <Clock className="w-4 h-4 shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 rounded-xl bg-red-500/10 border border-red-500/35 text-red-300 text-xs flex items-center gap-2">

@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.1.0 - 2026-12-14
+
+### Added
+- Sign out after inactivity: default 30 minutes, set by an admin in User Management (0 = never).
+  A dialog warns one minute before; all open tabs sign out together; the login screen says why.
+- Server-side sessions: the server ends idle sessions too, and Sign Out ends the session on the
+  server (the token used to stay valid for 7 days). Audit: LOGOUT, SESSION_IDLE.
+
+### Changed
+- Everyone has to sign in once after upgrading (older tokens have no session).
+
 ## 7.0.0 - 2026-12-14
 
 ### Added

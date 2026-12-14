@@ -20,8 +20,10 @@ export const apiFetch = async (endpoint, options = {}) => {
   const resp = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
 
   if (resp.status === 401) {
+    let code = '';
+    try { code = (await resp.clone().json()).code || ''; } catch (_) {}
     localStorage.removeItem(TOKEN_STORAGE_KEY);
-    if (onUnauthorizedCallback) onUnauthorizedCallback();
+    if (onUnauthorizedCallback) onUnauthorizedCallback(code === 'SESSION_IDLE' ? 'idle' : 'expired');
     throw new Error('Session expired. Please sign in again.');
   }
 

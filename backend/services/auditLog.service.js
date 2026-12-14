@@ -156,6 +156,27 @@ function buildAuditEvent(req, res, preState) {
   const body = req.body && typeof req.body === 'object' ? req.body : {};
 
   // Authentication events
+  if (resource === 'auth' && subPath === 'activity') return null; // heartbeat, not an event
+  if (resource === 'auth' && subPath === 'logout') {
+    if (res.statusCode >= 400) return null;
+    const idle = body.reason === 'idle';
+    return {
+      category: 'auth',
+      action: idle ? 'SESSION_IDLE' : 'LOGOUT',
+      targetName: req.user?.username || '',
+      details: idle ? 'Signed out after inactivity' : 'Signed out'
+    };
+  }
+  if (resource === 'auth' && subPath === 'session-settings') {
+    if (res.statusCode >= 400) return null;
+    const m = Number(body.idleMinutes);
+    return {
+      category: 'settings',
+      action: 'UPDATE',
+      targetName: 'Session timeout',
+      details: m === 0 ? 'Sign-out after inactivity turned off' : `Sign-out after inactivity set to ${m} min`
+    };
+  }
   if (resource === 'auth' && subPath === 'login') {
     const attemptedUser = String(body.username || 'unknown').trim();
     if (res.statusCode < 400) {

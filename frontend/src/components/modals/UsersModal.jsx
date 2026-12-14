@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Users, X, Plus, Shield, Eye, KeyRound, Trash2, Check } from 'lucide-react';
+import { Users, X, Plus, Shield, Eye, KeyRound, Trash2, Check, Clock } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 
 export default function UsersModal({
@@ -7,7 +7,8 @@ export default function UsersModal({
   currentUser,
   setCurrentUser,
   showToast,
-  onClose
+  onClose,
+  onSessionSettingsChange
 }) {
   const [usersList, setUsersList] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -22,6 +23,47 @@ export default function UsersModal({
   const [resetPwUserId, setResetPwUserId] = useState(null);
   const [resetPwValue, setResetPwValue] = useState('');
   const [resetPwConfirmValue, setResetPwConfirmValue] = useState('');
+
+  // Sign-out after inactivity (minutes, 0 = never)
+  const [idleMinutes, setIdleMinutes] = useState('');
+  const [idleSaved, setIdleSaved] = useState(null);
+  const [idleSaving, setIdleSaving] = useState(false);
+
+  const loadSessionSettings = useCallback(async () => {
+    try {
+      const resp = await apiFetch('/auth/session-settings');
+      if (resp.ok) {
+        const data = await resp.json();
+        setIdleMinutes(String(data.idleMinutes));
+        setIdleSaved(data.idleMinutes);
+      }
+    } catch (_) {}
+  }, []);
+
+  const handleSaveIdle = async (e) => {
+    e.preventDefault();
+    const n = Number(idleMinutes);
+    if (!Number.isInteger(n) || n < 0 || n > 1440 || (n > 0 && n < 5)) {
+      return showToast('Enter 0 (never) or 5 to 1440 minutes');
+    }
+    setIdleSaving(true);
+    try {
+      const resp = await apiFetch('/auth/session-settings', {
+        method: 'PUT',
+        body: JSON.stringify({ idleMinutes: n })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Failed to save');
+      setIdleSaved(data.idleMinutes);
+      setIdleMinutes(String(data.idleMinutes));
+      onSessionSettingsChange?.({ idleMinutes: data.idleMinutes });
+      showToast(data.idleMinutes === 0 ? 'Sign-out after inactivity turned off' : `Users are signed out after ${data.idleMinutes} min of inactivity`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setIdleSaving(false);
+    }
+  };
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -44,8 +86,9 @@ export default function UsersModal({
       setResetPwConfirmValue('');
       setNewUserConfirmPassword('');
       loadUsers();
+      loadSessionSettings();
     }
-  }, [isOpen, loadUsers]);
+  }, [isOpen, loadUsers, loadSessionSettings]);
 
   if (!isOpen) return null;
 
@@ -181,6 +224,38 @@ export default function UsersModal({
         </div>
 
         <div className="p-6 space-y-5 overflow-y-auto">
+          <form
+            onSubmit={handleSaveIdle}
+            className="p-4 bg-[#1e1e1e] border border-neutral-800 rounded-xl flex flex-wrap items-end gap-3"
+          >
+            <div className="flex-1 min-w-[220px]">
+              <label htmlFor="idle-minutes" className="flex items-center gap-1.5 text-[11px] text-neutral-400 mb-1">
+                <Clock className="w-3.5 h-3.5" />
+                Sign out after inactivity (minutes)
+              </label>
+              <input
+                id="idle-minutes"
+                type="number"
+                min="0"
+                max="1440"
+                step="1"
+                value={idleMinutes}
+                onChange={(e) => setIdleMinutes(e.target.value)}
+                className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
+              />
+              <p className="mt-1 text-[10.5px] text-neutral-500">
+                Applies to all users. No keyboard, mouse or touch input for this long signs them out; 0 = never (for wall displays).
+              </p>
+            </div>
+            <button
+              type="submit"
+              disabled={idleSaving || idleMinutes === '' || Number(idleMinutes) === idleSaved}
+              className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold"
+            >
+              {idleSaving ? 'Saving...' : 'Save'}
+            </button>
+          </form>
+
           <form
             onSubmit={handleCreateUser}
             className="p-4 bg-[#1e1e1e] border border-neutral-800 rounded-xl space-y-3"

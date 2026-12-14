@@ -25,6 +25,8 @@ import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/expo
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
 import LoginScreen from './components/auth/LoginScreen';
+import IdleWarning from './components/auth/IdleWarning';
+import { useIdleSignOut } from './hooks/useIdleSignOut';
 import Navbar from './components/layout/Navbar';
 import Sidebar from './components/layout/Sidebar';
 import TopologyCanvas from './components/canvas/TopologyCanvas';
@@ -94,7 +96,10 @@ export default function App() {
     loginError,
     loginSubmitting,
     login,
-    logout
+    logout,
+    idleMinutes,
+    applySessionInfo,
+    signOutNotice
   } = useAuth();
 
   const topology = useTopology({ currentUser, isAdmin, showToast });
@@ -257,8 +262,8 @@ export default function App() {
     [undoRedo]
   );
 
-  const handleLogout = useCallback(() => {
-    logout();
+  const handleLogout = useCallback((reason = 'manual') => {
+    logout(typeof reason === 'string' ? reason : 'manual');
     setShowUsersModal(false);
     setShowNetboxModal(false);
     setShowQuickSearch(false);
@@ -277,6 +282,14 @@ export default function App() {
     setEditingAnnotation(null);
     setMode('select');
   }, [logout]);
+
+  // Sign-out after inactivity (limit set by an admin in User Management)
+  const idle = useIdleSignOut({
+    enabled: !!currentUser,
+    idleMinutes,
+    onIdle: () => handleLogout('idle'),
+    onSessionInfo: applySessionInfo
+  });
 
   // --- Coordinate Helper ---
   const getScaledCoordinates = useCallback(
@@ -1745,7 +1758,7 @@ export default function App() {
   }
 
   if (!currentUser) {
-    return <LoginScreen onLogin={login} error={loginError} submitting={loginSubmitting} />;
+    return <LoginScreen onLogin={login} error={loginError} submitting={loginSubmitting} notice={signOutNotice} />;
   }
 
   if (loading) {
@@ -1824,6 +1837,7 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen w-full bg-[#1e1e1e] text-neutral-300 font-sans overflow-hidden selection:bg-blue-500/30">
+      <IdleWarning seconds={idle.warningSeconds} onStay={idle.stayActive} onSignOut={() => handleLogout('idle')} />
       <Navbar
         currentUser={currentUser}
         isAdmin={isAdmin}
@@ -2258,6 +2272,7 @@ export default function App() {
 
       {isAdmin && (
         <UsersModal
+          onSessionSettingsChange={applySessionInfo}
           isOpen={showUsersModal}
           currentUser={currentUser}
           setCurrentUser={setCurrentUser}
