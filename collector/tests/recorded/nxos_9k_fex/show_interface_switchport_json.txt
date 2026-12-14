@@ -1,0 +1,6 @@
+{"TABLE_interface": {"ROW_interface": [
+ {"interface": "Ethernet1/1", "oper_mode": "access", "access_vlan": "100", "native_vlan": "1", "trunk_vlans": "1-4094"},
+ {"interface": "Ethernet1/49", "oper_mode": "trunk", "access_vlan": "1", "native_vlan": "1", "trunk_vlans": "1-4094"},
+ {"interface": "port-channel10", "oper_mode": "trunk", "access_vlan": "1", "native_vlan": "999", "trunk_vlans": "100,200-201"},
+ {"interface": "Ethernet101/1/1", "oper_mode": "access", "access_vlan": "100", "native_vlan": "1", "trunk_vlans": "1-4094"}
+]}}

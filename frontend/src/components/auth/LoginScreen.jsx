@@ -74,7 +74,7 @@ export default function LoginScreen({ onLogin, error, submitting }) {
           <span>
             Engineered by{' '}
             <span className="text-neutral-300 font-medium">
-              Behnam Afrasiyabi
+              BEN-AFRA
             </span>
           </span>
         </div>

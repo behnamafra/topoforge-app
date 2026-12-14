@@ -1,0 +1,375 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Loader2, Check, X, Upload, Trash2, ShieldAlert, Settings2, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
+import { apiFetch } from '../../api/client';
+
+// Phase 2: review and apply change sets built from an inventory run. Writes to NetBox only
+// after approval, only while "Allow writing to NetBox" is on, and never deletes anything.
+const POLICY_LABELS = {
+  os_version: 'OS version (custom field)',
+  serial: 'Serial',
+  device_type: 'Device type (model)',
+  members: 'Stack / HA members (virtual chassis)',
+  fex: 'FEX as new devices',
+  link: 'Link unlinked targets',
+  vlan: 'Site VLAN group + VLANs',
+  iface_create: 'New interfaces',
+  iface_description: 'Interface description',
+  iface_attrs: 'Interface enabled / MTU',
+  iface_lag: 'LAG membership',
+  iface_vlan: 'Access / trunk VLANs',
+  ip: 'IP addresses'
+};
+const STATUS_CLS = {
+  pending: 'bg-neutral-700/40 border-neutral-600 text-neutral-300',
+  approved: 'bg-sky-500/15 border-sky-500/40 text-sky-300',
+  rejected: 'bg-neutral-800 border-neutral-700 text-neutral-500 line-through',
+  applied: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300',
+  failed: 'bg-red-500/15 border-red-500/40 text-red-300',
+  stale: 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+};
+const SET_CLS = {
+  draft: 'text-sky-300',
+  applying: 'text-violet-300',
+  applied: 'text-emerald-300',
+  partial: 'text-amber-300',
+  discarded: 'text-neutral-500'
+};
+const inputCls = 'px-2.5 py-1.5 rounded-lg bg-[#1b1b1e] border border-neutral-700 text-xs text-neutral-100 focus:outline-none focus:border-violet-500';
+const btn = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-40';
+const btnGrey = `${btn} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700`;
+
+async function api(path, options = {}) {
+  const resp = await apiFetch(`/discovery${path}`, { ...options, body: options.body ? JSON.stringify(options.body) : undefined });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+  return data;
+}
+
+const show = (v) => (v === null || v === undefined || v === '' ? <span className="text-neutral-600">(empty)</span> : String(v));
+function proposedText(c) {
+  const p = c.proposed || {};
+  switch (c.kind) {
+    case 'target.link':
+      return `${p.name} (#${p.id})`;
+    case 'device.device_type':
+      return `${p.model}${p.manufacturer ? ` · ${p.manufacturer}` : ''}`;
+    case 'vc.create':
+      return `VC “${p.name}”, this device at position ${p.masterPosition}`;
+    case 'vc.member_create':
+      return `${p.name} · ${p.serial} · position ${p.position}${p.model ? ` · ${p.model}` : ''}`;
+    case 'device.create':
+      return `${p.name} · ${p.serial}${p.model ? ` · ${p.model}` : ''}`;
+    case 'vlangroup.create':
+      return `group “${p.name}” (${p.slug})`;
+    case 'vlan.create':
+      return `VLAN ${p.vid} “${p.name}” in ${p.groupSlug}`;
+    case 'iface.create':
+      return `${p.interface} · ${p.type}${p.description ? ` · ${p.description}` : ''}${p.lag ? ` · in ${p.lag}` : ''}${p.mode ? ` · ${p.mode}${p.untagged ? ` ${p.untagged}` : ''}${p.tagged?.length ? ` [${p.tagged.join(',')}]` : ''}` : ''}`;
+    case 'iface.update':
+      return `${p.interface}: ${Object.entries(p.set || {}).map(([k, v]) => `${k}=${Array.isArray(v) ? `[${v.join(',')}]` : v === '' ? '(empty)' : v}`).join(' ')}`;
+    case 'ip.create':
+      return `${p.address}${p.vrf ? ` vrf ${p.vrf}` : ''} on ${p.interface}`;
+    case 'ip.assign':
+    case 'ip.move':
+    case 'ip.update':
+      return `${p.address} on ${p.interface}`;
+    default:
+      return typeof p === 'object' ? JSON.stringify(p) : String(p);
+  }
+}
+
+function PolicyPanel({ onToast }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api('/policies').then(setData).catch((e) => onToast?.(e.message, 'error')), [onToast]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (!data) return null;
+  const save = async (patch) => {
+    setBusy(true);
+    try {
+      setData(await api('/policies', { method: 'PUT', body: patch }));
+      onToast?.('Discovery policies saved', 'success');
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-xl bg-[#1e1e22] border border-neutral-800">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-neutral-200">
+        {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        <Settings2 className="w-3.5 h-3.5 text-neutral-400" /> Policies & safety
+        <span className={`ml-auto px-2 py-0.5 rounded border text-[10px] ${data.writeEnabled ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' : 'border-neutral-600 text-neutral-400'}`}>
+          Writing to NetBox: {data.writeEnabled ? 'ON' : 'OFF'}
+        </span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-3">
+          <label className="flex items-start gap-2 text-xs text-neutral-200">
+            <input type="checkbox" className="mt-0.5" checked={data.writeEnabled} disabled={busy} onChange={(e) => save({ writeEnabled: e.target.checked })} />
+            <span>
+              Allow writing to NetBox
+              <span className="block text-[10px] text-neutral-500">
+                Off: change sets can be built and reviewed, but Apply is refused. Turn it on after Phase 1 reports have been checked against the devices.
+              </span>
+            </span>
+          </label>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+            {Object.entries(POLICY_LABELS).map(([k, label]) => (
+              <label key={k} className="flex items-center justify-between gap-2 text-xs text-neutral-300">
+                {label}
+                <select className={inputCls} value={data.policies[k]} disabled={busy} onChange={(e) => save({ policies: { [k]: e.target.value } })}>
+                  <option value="auto">Automatic</option>
+                  <option value="approve">Needs approval</option>
+                  <option value="ignore">Ignore</option>
+                </select>
+              </label>
+            ))}
+          </div>
+          <p className="text-[10px] text-neutral-500">
+            Automatic changes are pre-approved but still written only when you press Apply. Hostname, platform and serial conflicts are never changed. Nothing is ever deleted.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function ChangesTab({ onToast, focusId }) {
+  const [sets, setSets] = useState([]);
+  const [setId, setSetId] = useState(focusId || '');
+  const [cs, setCs] = useState(null);
+  const [sel, setSel] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [writeEnabled, setWriteEnabled] = useState(false);
+
+  const loadList = useCallback(async () => {
+    try {
+      const [list, pol] = await Promise.all([api('/changesets'), api('/policies')]);
+      setSets(list);
+      setWriteEnabled(pol.writeEnabled);
+      setSetId((cur) => cur || list[0]?.id || '');
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    }
+  }, [onToast]);
+  useEffect(() => {
+    loadList();
+  }, [loadList]);
+  useEffect(() => {
+    if (focusId) setSetId(focusId);
+  }, [focusId]);
+
+  const load = useCallback(async (id) => {
+    if (!id) return setCs(null);
+    try {
+      setCs(await api(`/changesets/${id}`));
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    }
+  }, [onToast]);
+  useEffect(() => {
+    setSel({});
+    setConfirm(false);
+    load(setId);
+  }, [setId, load]);
+
+  const editable = cs && ['draft', 'partial'].includes(cs.status);
+  const selected = useMemo(() => Object.keys(sel).filter((k) => sel[k]), [sel]);
+  const pendingIds = useMemo(() => (cs?.changes || []).filter((c) => c.status === 'pending').map((c) => c.id), [cs]);
+  const approvedCount = cs?.counts.approved || 0;
+
+  const decide = async (ids, decision) => {
+    if (!ids.length) return;
+    try {
+      setCs(await api(`/changesets/${cs.id}/decide`, { method: 'POST', body: { ids, decision } }));
+      setSel({});
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    }
+  };
+  const apply = async () => {
+    setBusy(true);
+    setConfirm(false);
+    try {
+      const r = await api(`/changesets/${cs.id}/apply`, { method: 'POST' });
+      setCs(r);
+      const msg = `${r.counts.applied} applied${r.counts.stale ? ` · ${r.counts.stale} stale` : ''}${r.counts.failed ? ` · ${r.counts.failed} failed` : ''}`;
+      onToast?.(r.stoppedBy ? `Stopped on a NetBox error: ${r.stoppedBy}` : msg, r.stoppedBy || r.counts.failed ? 'error' : 'success');
+      loadList();
+    } catch (e) {
+      onToast?.(e.message, 'error');
+      load(cs.id);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const discard = async () => {
+    try {
+      setCs(await api(`/changesets/${cs.id}/discard`, { method: 'POST' }));
+      loadList();
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <PolicyPanel onToast={(m, t) => { onToast?.(m, t); api('/policies').then((p) => setWriteEnabled(p.writeEnabled)).catch(() => {}); }} />
+
+      {!sets.length && (
+        <div className="text-xs text-neutral-500 py-8 text-center">
+          No change set yet. Open the Inventory tab, pick a finished run and press “Create change set”.
+        </div>
+      )}
+
+      {sets.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select className={`${inputCls} min-w-[320px]`} value={setId} onChange={(e) => setSetId(e.target.value)}>
+            {sets.map((s) => (
+              <option key={s.id} value={s.id}>
+                {new Date(s.createdAt).toLocaleString()} · {s.runLabel} · {s.status} · {s.total} change(s)
+              </option>
+            ))}
+          </select>
+          {cs && <span className={`text-xs font-medium ${SET_CLS[cs.status]}`}>{cs.status}</span>}
+          {editable && (
+            <div className="flex items-center gap-1.5 ml-auto">
+              <button type="button" className={btnGrey} disabled={!selected.length} onClick={() => decide(selected, 'approve')}><Check className="w-3.5 h-3.5" /> Approve selected</button>
+              <button type="button" className={btnGrey} disabled={!selected.length} onClick={() => decide(selected, 'reject')}><X className="w-3.5 h-3.5" /> Reject selected</button>
+              <button type="button" className={btnGrey} disabled={!pendingIds.length} onClick={() => decide(pendingIds, 'approve')}><Check className="w-3.5 h-3.5" /> Approve all pending</button>
+              <button type="button" className={btnGrey} onClick={discard}><Trash2 className="w-3.5 h-3.5" /> Discard</button>
+              <button
+                type="button"
+                disabled={busy || !approvedCount || !writeEnabled}
+                title={writeEnabled ? '' : 'Turn on “Allow writing to NetBox” in Policies & safety'}
+                onClick={() => setConfirm(true)}
+                className={`${btn} bg-violet-600 hover:bg-violet-500 text-white`}
+              >
+                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Apply {approvedCount} approved
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {confirm && (
+        <div className="flex items-center gap-3 text-xs text-amber-100 bg-amber-500/10 border border-amber-500/40 rounded-lg px-3 py-2">
+          <ShieldAlert className="w-4 h-4 text-amber-300" />
+          This writes {approvedCount} change(s) to NetBox. Each value is checked again before it is written.
+          <button type="button" className={`${btn} bg-amber-500 text-black hover:bg-amber-400 ml-auto`} onClick={apply}>Write to NetBox</button>
+          <button type="button" className={btnGrey} onClick={() => setConfirm(false)}>Cancel</button>
+        </div>
+      )}
+      {cs && !writeEnabled && editable && approvedCount > 0 && (
+        <p className="text-[11px] text-neutral-400">Writing to NetBox is off, so Apply is disabled. You can still review and approve.</p>
+      )}
+
+      {cs && (
+        <>
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {Object.entries(cs.counts).filter(([, n]) => n).map(([k, n]) => (
+              <span key={k} className={`px-2 py-0.5 rounded border ${STATUS_CLS[k]}`}>{k} {n}</span>
+            ))}
+            {cs.ignored > 0 && <span className="px-2 py-0.5 rounded border border-neutral-700 text-neutral-500">ignored by policy {cs.ignored}</span>}
+            {cs.truncated > 0 && <span className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300">{cs.truncated} more after this set (max 200)</span>}
+          </div>
+
+          {cs.changes.length > 0 && (
+            <div className="rounded-xl border border-neutral-800 overflow-hidden">
+              <table className="w-full text-[11px]">
+                <thead className="bg-[#1b1b1e] text-neutral-500 text-left">
+                  <tr>
+                    <th className="px-3 py-2 w-6">
+                      {editable && (
+                        <input
+                          type="checkbox"
+                          checked={selected.length > 0 && selected.length === cs.changes.filter((c) => !['applied'].includes(c.status)).length}
+                          onChange={(e) => setSel(e.target.checked ? Object.fromEntries(cs.changes.filter((c) => c.status !== 'applied').map((c) => [c.id, true])) : {})}
+                        />
+                      )}
+                    </th>
+                    <th className="font-normal py-2 pr-2">Device</th>
+                    <th className="font-normal py-2 pr-2">Change</th>
+                    <th className="font-normal py-2 pr-2">NetBox now</th>
+                    <th className="font-normal py-2 pr-2">Proposed</th>
+                    <th className="font-normal py-2 pr-2">Status</th>
+                    <th className="font-normal py-2 pr-3 w-16" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {cs.changes.map((c) => (
+                    <tr key={c.id} className="border-t border-neutral-800 align-top">
+                      <td className="px-3 py-2">
+                        {editable && c.status !== 'applied' && (
+                          <input type="checkbox" checked={Boolean(sel[c.id])} onChange={(e) => setSel((s) => ({ ...s, [c.id]: e.target.checked }))} />
+                        )}
+                      </td>
+                      <td className="py-2 pr-2">
+                        <div className="text-white font-medium">{c.netboxName || c.targetName}</div>
+                        {c.netboxName && c.targetName !== c.netboxName && <div className="text-[10px] text-neutral-500">target {c.targetName}</div>}
+                      </td>
+                      <td className="py-2 pr-2 text-neutral-300">
+                        {c.label}
+                        <div className="text-[10px] text-neutral-500">{c.policy === 'auto' ? 'automatic' : 'needs approval'}</div>
+                      </td>
+                      <td className="py-2 pr-2 font-mono text-neutral-400">
+                        {c.kind.startsWith('vc.') || c.kind.endsWith('.create')
+                          ? '–'
+                          : c.current && typeof c.current === 'object'
+                            ? Object.entries(c.current).map(([k, v]) => `${k}=${Array.isArray(v) ? `[${v.join(',')}]` : v ?? '–'}`).join(' ')
+                            : show(c.current)}
+                      </td>
+                      <td className="py-2 pr-2 font-mono text-neutral-100">{proposedText(c)}</td>
+                      <td className="py-2 pr-2">
+                        <span className={`inline-block px-1.5 py-0.5 rounded border text-[10px] ${STATUS_CLS[c.status]}`}>{c.status}</span>
+                        {c.result && <div className={`text-[10px] mt-0.5 ${c.status === 'applied' ? 'text-neutral-500' : 'text-amber-300'}`}>{c.result}</div>}
+                      </td>
+                      <td className="py-2 pr-3">
+                        {editable && !['applied'].includes(c.status) && (
+                          <div className="flex gap-1">
+                            {c.status !== 'approved' && (
+                              <button type="button" title="Approve" onClick={() => decide([c.id], 'approve')} className="p-1 rounded hover:bg-neutral-700 text-sky-300"><Check className="w-3.5 h-3.5" /></button>
+                            )}
+                            {c.status !== 'rejected' && (
+                              <button type="button" title="Reject" onClick={() => decide([c.id], 'reject')} className="p-1 rounded hover:bg-neutral-700 text-neutral-400"><X className="w-3.5 h-3.5" /></button>
+                            )}
+                            {['rejected', 'stale', 'failed'].includes(c.status) && (
+                              <button type="button" title="Back to pending" onClick={() => decide([c.id], 'reset')} className="p-1 rounded hover:bg-neutral-700 text-neutral-400"><RotateCcw className="w-3.5 h-3.5" /></button>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {cs.changes.length === 0 && <div className="text-xs text-neutral-500 py-4 text-center">Nothing to change: NetBox already matches this run.</div>}
+
+          {cs.skipped.length > 0 && (
+            <div className="rounded-xl border border-neutral-800 p-3">
+              <div className="text-xs text-neutral-300 mb-1.5">Not changed automatically ({cs.skipped.length}) — needs a person</div>
+              <ul className="space-y-1 text-[11px]">
+                {cs.skipped.map((s, i) => (
+                  <li key={i} className="text-neutral-400">
+                    <span className="text-white">{s.targetName}</span> · <span className="font-mono text-fuchsia-300">{s.code}</span> · {s.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-[10px] text-neutral-500">
+            After applying, run the inventory again: a correct apply leaves nothing to change for those devices.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}

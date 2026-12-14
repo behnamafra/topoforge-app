@@ -1,0 +1,139 @@
+const express = require('express');
+const crypto = require('crypto');
+const { requireAuth, requireAdmin } = require('../../middleware/auth');
+const { getOrCreateConfigSecret } = require('../../services/crypto.service');
+const svc = require('./discovery.service');
+const inventory = require('./inventory.service');
+
+// ------------------------------------------------------------------ admin API (/api/discovery)
+const router = express.Router();
+router.use(requireAuth, requireAdmin);
+
+const wrap = (fn) => (req, res) => {
+  try {
+    res.json(fn(req));
+  } catch (err) {
+    const status = err instanceof svc.DiscoveryError ? err.status : 500;
+    if (status === 500) console.error('[Discovery]', err);
+    res.status(status).json({ error: status === 500 ? 'Internal error' : err.message });
+  }
+};
+
+router.get('/status', wrap(() => svc.getStatus()));
+
+router.get('/credentials', wrap(() => svc.listCredentials()));
+router.post('/credentials', wrap((req) => svc.saveCredential(req.body || {})));
+router.put('/credentials/:id', wrap((req) => svc.saveCredential(req.body || {}, req.params.id)));
+router.delete('/credentials/:id', wrap((req) => svc.deleteCredential(req.params.id)));
+
+router.get('/targets', wrap((req) => svc.listTargets(req.query.siteId)));
+router.post('/targets', wrap((req) => svc.saveTarget(req.body || {})));
+router.put('/targets/:id', wrap((req) => svc.saveTarget(req.body || {}, req.params.id)));
+router.delete('/targets/:id', wrap((req) => svc.deleteTarget(req.params.id)));
+router.post('/targets/import-site/:siteId', wrap((req) => svc.importTargetsFromSite(req.params.siteId, req.body || {})));
+router.post('/targets/:id/probe', wrap((req) => svc.enqueueJob(req.params.id, 'probe', req.user?.username)));
+
+// ---- Phase 1: inventory runs + drift report (read-only)
+const wrapAsync = (fn) => async (req, res) => {
+  try {
+    const out = await fn(req, res);
+    if (out !== undefined) res.json(out);
+  } catch (err) {
+    const status = err instanceof svc.DiscoveryError ? err.status : 500;
+    if (status === 500) console.error('[Discovery]', err);
+    res.status(status).json({ error: status === 500 ? 'Internal error' : err.message });
+  }
+};
+router.get('/runs', wrap((req) => inventory.listRuns(req.query.limit)));
+router.post('/runs', wrap((req) => inventory.startRun(req.body || {}, req.user?.username)));
+router.get('/runs/:id', wrap((req) => inventory.getRun(req.params.id)));
+router.post('/runs/:id/cancel', wrap((req) => inventory.cancelRun(req.params.id)));
+router.get('/runs/:id/report', wrapAsync((req) => inventory.buildReport(req.params.id, { refresh: req.query.refresh === '1' })));
+router.get('/runs/:id/report.csv', wrapAsync(async (req, res) => {
+  const report = await inventory.buildReport(req.params.id);
+  const stamp = new Date(report.generatedAt).toISOString().slice(0, 16).replace(/[:T]/g, '-');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="topoforge-inventory-${stamp}.csv"`);
+  res.send(inventory.reportToCsv(report));
+  return undefined;
+}));
+
+// ---- Phase 2: change sets (review, approve, apply to NetBox)
+const changesets = require('./changeset.service');
+router.get('/policies', wrap(() => changesets.getPolicies()));
+router.put('/policies', wrap((req) => changesets.updatePolicies(req.body || {})));
+router.get('/changesets', wrap((req) => changesets.listChangesets(req.query.limit)));
+router.post('/changesets', wrapAsync((req) => changesets.createChangeset(String(req.body?.runId || ''), req.user?.username)));
+router.get('/changesets/:id', wrap((req) => changesets.getChangeset(req.params.id)));
+router.post('/changesets/:id/decide', wrap((req) => changesets.decide(req.params.id, req.body || {}, req.user?.username)));
+router.post('/changesets/:id/discard', wrap((req) => changesets.discard(req.params.id)));
+router.post('/changesets/:id/apply', wrapAsync((req) =>
+  changesets.applyChangeset(req.params.id, { username: req.user?.username, role: req.user?.role, ip: req.ip })
+));
+
+router.get('/jobs', wrap((req) => svc.listJobs({ targetId: req.query.targetId, limit: req.query.limit })));
+router.get('/jobs/:id', wrap((req) => {
+  const job = svc.getJob(req.params.id, { withResult: true });
+  if (!job) throw new svc.DiscoveryError('Job not found', 404);
+  return job;
+}));
+
+// ------------------------------------------------------------------ collector API (/api/internal/collector)
+// Only the local collector process may call this:
+//  * shared token (env TOPOFORGE_COLLECTOR_TOKEN or <config dir>/collector.token, 0600)
+//  * direct loopback connection - requests relayed by nginx carry X-Real-IP/X-Forwarded-For and are refused,
+//    so the endpoint is unreachable from the network even though nginx proxies /api/.
+const collectorRouter = express.Router();
+let collectorToken = null;
+function getCollectorToken() {
+  if (!collectorToken) {
+    collectorToken = process.env.TOPOFORGE_COLLECTOR_TOKEN || getOrCreateConfigSecret('collector.token');
+  }
+  return collectorToken;
+}
+try {
+  getCollectorToken(); // create the token file at startup so the collector can read it
+} catch (err) {
+  console.error('[Discovery] Cannot create collector token:', err.message);
+}
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+function requireLocalCollector(req, res, next) {
+  const remote = req.socket?.remoteAddress || '';
+  const proxied = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.headers['forwarded'];
+  const sent = Buffer.from(String(req.headers['x-collector-token'] || ''));
+  const expected = Buffer.from(getCollectorToken());
+  const tokenOk = sent.length === expected.length && crypto.timingSafeEqual(sent, expected);
+  if (!LOOPBACK.has(remote) || proxied || !tokenOk) {
+    return res.status(404).json({ error: 'Not found' }); // do not advertise the endpoint
+  }
+  return next();
+}
+collectorRouter.use(requireLocalCollector);
+
+collectorRouter.post('/lease', (req, res) => {
+  const collectorId = String(req.body?.collector_id || '').slice(0, 120);
+  if (!collectorId) return res.status(400).json({ error: 'collector_id required' });
+  const caps = Array.isArray(req.body?.capabilities) ? req.body.capabilities.map(String) : [];
+  svc.touchCollector(collectorId, req.body?.version, caps);
+  return res.json({ job_payload: svc.leaseJob(collectorId, caps) });
+});
+
+collectorRouter.post('/jobs/:id/result', (req, res) => {
+  try {
+    const collectorId = String(req.body?.collector_id || '');
+    svc.touchCollector(collectorId);
+    const job = svc.completeJob(req.params.id, collectorId, {
+      status: req.body?.status === 'done' ? 'done' : 'failed',
+      data: req.body?.data,
+      error: req.body?.error
+    });
+    res.json({ success: true, status: job.status });
+  } catch (err) {
+    const status = err instanceof svc.DiscoveryError ? err.status : 500;
+    if (status === 500) console.error('[Discovery] result', err);
+    res.status(status).json({ error: err.message });
+  }
+});
+
+module.exports = { router, collectorRouter };

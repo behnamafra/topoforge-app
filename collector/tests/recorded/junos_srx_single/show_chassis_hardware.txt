@@ -1,0 +1,7 @@
+Hardware inventory:
+Item             Version  Part number  Serial number     Description
+Chassis                                CY1517AF0789      SRX345
+Routing Engine   REV 0x10 650-065041   CY1517AF0789      RE-SRX345
+FPC 0                                                    FPC
+  PIC 0                                                  8xGE,8xGE SFP Base PIC
+Power Supply 0  

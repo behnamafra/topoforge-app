@@ -1,0 +1,7 @@
+# TopoForge collector - pinned for reproducible offline installs
+pydantic>=2.6,<3
+netmiko>=4.3,<5
+# paramiko 4+ removed diffie-hellman-group1/14-sha1 and ssh-rsa: required by IOS 12.2/15.0 (2960G, 3750E)
+paramiko>=3.4,<4
+pysnmp>=7.1,<8
+requests>=2.31,<3

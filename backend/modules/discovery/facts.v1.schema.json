@@ -1,0 +1,579 @@
+{
+  "$defs": {
+    "ChassisMember": {
+      "additionalProperties": false,
+      "description": "One physical box behind a single management IP (switch stack, FortiGate HA, SRX cluster).",
+      "properties": {
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "e.g. active/standby, master/member",
+          "title": "Role"
+        },
+        "serial": {
+          "title": "Serial",
+          "type": "string"
+        }
+      },
+      "required": [
+        "serial"
+      ],
+      "title": "ChassisMember",
+      "type": "object"
+    },
+    "DeviceFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "hostname": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hostname"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/ChassisMember"
+          },
+          "title": "Members",
+          "type": "array"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "os_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Os Version"
+        },
+        "platform": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "driver family, e.g. ios, nxos, junos, fortios",
+          "title": "Platform"
+        },
+        "serial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Serial"
+        },
+        "sys_object_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sys Object Id"
+        },
+        "uptime_sec": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uptime Sec"
+        },
+        "vendor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vendor"
+        }
+      },
+      "title": "DeviceFacts",
+      "type": "object"
+    },
+    "Interface": {
+      "additionalProperties": false,
+      "properties": {
+        "access_vlan": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Access Vlan"
+        },
+        "admin_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Admin Enabled"
+        },
+        "allowed_vlans": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Allowed Vlans",
+          "type": "array"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "ipv4": {
+          "description": "CIDR, primary first",
+          "items": {
+            "type": "string"
+          },
+          "title": "Ipv4",
+          "type": "array"
+        },
+        "ipv6": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Ipv6",
+          "type": "array"
+        },
+        "kind": {
+          "default": "physical",
+          "enum": [
+            "physical",
+            "virtual",
+            "lag",
+            "other"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Canonical name of the parent LAG",
+          "title": "Lag"
+        },
+        "mac": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "AA:BB:CC:DD:EE:FF",
+          "title": "Mac"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "access",
+                "tagged",
+                "tagged-all"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
+        },
+        "mtu": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mtu"
+        },
+        "name": {
+          "description": "Canonical long name, e.g. GigabitEthernet1/0/1",
+          "title": "Name",
+          "type": "string"
+        },
+        "native_vlan": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Native Vlan"
+        },
+        "oper_up": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Oper Up"
+        },
+        "speed_mbps": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Mbps"
+        },
+        "vrf": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vrf"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Interface",
+      "type": "object"
+    },
+    "Neighbor": {
+      "additionalProperties": false,
+      "properties": {
+        "local_if": {
+          "title": "Local If",
+          "type": "string"
+        },
+        "protocol": {
+          "enum": [
+            "lldp",
+            "cdp"
+          ],
+          "title": "Protocol",
+          "type": "string"
+        },
+        "remote_caps": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Remote Caps",
+          "type": "array"
+        },
+        "remote_if": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remote If"
+        },
+        "remote_mgmt_ip": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remote Mgmt Ip"
+        },
+        "remote_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remote Name"
+        },
+        "remote_platform": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remote Platform"
+        }
+      },
+      "required": [
+        "protocol",
+        "local_if"
+      ],
+      "title": "Neighbor",
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "mgmt_ip": {
+          "title": "Mgmt Ip",
+          "type": "string"
+        },
+        "netbox_device_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Netbox Device Id"
+        },
+        "target_id": {
+          "title": "Target Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_id",
+        "mgmt_ip"
+      ],
+      "title": "Target",
+      "type": "object"
+    },
+    "Vlan": {
+      "additionalProperties": false,
+      "description": "A VLAN defined on the device (Phase 3). Names come from `show vlan` where available.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "vid": {
+          "maximum": 4094,
+          "minimum": 1,
+          "title": "Vid",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "vid"
+      ],
+      "title": "Vlan",
+      "type": "object"
+    }
+  },
+  "$id": "facts/v1",
+  "additionalProperties": false,
+  "properties": {
+    "collected_at": {
+      "description": "ISO-8601 UTC",
+      "title": "Collected At",
+      "type": "string"
+    },
+    "device": {
+      "$ref": "#/$defs/DeviceFacts"
+    },
+    "driver": {
+      "title": "Driver",
+      "type": "string"
+    },
+    "duration_ms": {
+      "minimum": 0,
+      "title": "Duration Ms",
+      "type": "integer"
+    },
+    "interfaces": {
+      "items": {
+        "$ref": "#/$defs/Interface"
+      },
+      "title": "Interfaces",
+      "type": "array"
+    },
+    "kind": {
+      "enum": [
+        "probe",
+        "facts"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "neighbors": {
+      "items": {
+        "$ref": "#/$defs/Neighbor"
+      },
+      "title": "Neighbors",
+      "type": "array"
+    },
+    "schema": {
+      "const": "facts/v1",
+      "default": "facts/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "target": {
+      "$ref": "#/$defs/Target"
+    },
+    "transport": {
+      "enum": [
+        "snmp",
+        "ssh",
+        "api"
+      ],
+      "title": "Transport",
+      "type": "string"
+    },
+    "vlans": {
+      "items": {
+        "$ref": "#/$defs/Vlan"
+      },
+      "title": "Vlans",
+      "type": "array"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "kind",
+    "target",
+    "collected_at",
+    "driver",
+    "transport",
+    "duration_ms",
+    "device"
+  ],
+  "title": "Facts",
+  "type": "object"
+}

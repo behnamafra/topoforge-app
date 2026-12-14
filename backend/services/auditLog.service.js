@@ -323,6 +323,58 @@ function buildAuditEvent(req, res, preState) {
     };
   }
 
+  // Web-SSH security settings (tickets are not logged; sessions are logged by the terminal bridge)
+  if (resource === 'webssh') {
+    if (subPath === 'ticket') return null;
+    if (subPath === 'known-hosts') {
+      const target = `${parts[2] || ''}:${parts[3] || ''}`;
+      return {
+        category: 'ssh',
+        action: 'HOSTKEY_RESET',
+        targetName: target,
+        details: `Removed trusted SSH host key for ${target}`
+      };
+    }
+    return {
+      category: 'ssh',
+      action: 'CONFIG',
+      targetName: 'Web-SSH',
+      details: 'Updated Web-SSH security settings'
+    };
+  }
+
+  // Device discovery (names only - credential secrets are never logged)
+  if (resource === 'internal') return null;
+  if (resource === 'discovery') {
+    const what = subPath || 'discovery';
+    if (subPath === 'policies') {
+      return { category: 'discovery', action: 'CONFIG', targetName: 'discovery policies', details: `Discovery policies updated${body.writeEnabled !== undefined ? ` (writing to NetBox ${body.writeEnabled ? 'ON' : 'OFF'})` : ''}` };
+    }
+    if (subPath === 'changesets') {
+      const step = parts[3] || 'create';
+      const action = { create: 'CHANGESET_CREATE', decide: 'CHANGESET_REVIEW', apply: 'CHANGESET_APPLY', discard: 'CHANGESET_DISCARD' }[step] || 'CHANGESET';
+      const detail = step === 'decide' ? `${body.decision || ''} ${Array.isArray(body.ids) ? body.ids.length : 0} change(s)` : step;
+      return { category: 'discovery', action, targetName: parts[2] || 'change set', details: `Discovery change set: ${detail}` };
+    }
+    if (subPath === 'runs') {
+      const cancel = parts[3] === 'cancel';
+      const scope = body.scope || (cancel ? 'run' : 'inventory');
+      return {
+        category: 'discovery',
+        action: cancel ? 'RUN_CANCEL' : 'INVENTORY_RUN',
+        targetName: cancel ? parts[2] || 'run' : scope,
+        details: cancel ? `Discovery inventory run ${parts[2] || ''} cancelled` : `Discovery inventory run started (scope: ${scope})`
+      };
+    }
+    const target = body.name || preState.targetName || what;
+    return {
+      category: 'discovery',
+      action: parts[3] === 'probe' ? 'PROBE' : parts[2] === 'import-site' ? 'IMPORT' : action,
+      targetName: target,
+      details: `Discovery ${what}: ${action.toLowerCase()} ${target}`.trim()
+    };
+  }
+
   // NetBox Integration
   if (resource === 'netbox') {
     const target = body.siteName || body.siteSlug || subPath || 'NetBox';

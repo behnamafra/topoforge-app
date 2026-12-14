@@ -1,0 +1,23 @@
+[Unit]
+Description=TopoForge Device Collector
+After=network-online.target topoforge.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Must be the same user as topoforge.service: it reads collector.token from that user's config dir
+User=__USER__
+WorkingDirectory=__COLLECTOR_DIR__
+Environment=TOPOFORGE_BACKEND_URL=http://127.0.0.1:__BACKEND_PORT__
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/topoforge/collector.env
+ExecStart=__COLLECTOR_DIR__/.venv/bin/python -m topoforge_collector
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

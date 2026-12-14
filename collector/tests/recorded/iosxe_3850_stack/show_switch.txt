@@ -1,0 +1,8 @@
+Switch/Stack Mac Address : 7069.5a11.2200 - Local Mac Address
+Mac persistency wait time: Indefinite
+                                             H/W   Current
+Switch#   Role    Mac Address     Priority Version  State 
+------------------------------------------------------------
+*1       Active   7069.5a11.2200     15     V07     Ready                
+ 2       Standby  7069.5a11.3300     14     V07     Ready                
+ 3       Member   7069.5a11.4400     1      V07     Ready                

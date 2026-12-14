@@ -1,0 +1,4 @@
+{"multi-routing-engine-results": [{"multi-routing-engine-item": [{"re-name": [{"data": "node0"}], "interface-information": [{
+ "physical-interface": [{"name": [{"data": "ge-0/0/0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}], "description": [{"data": "ISP-A"}]},
+                        {"name": [{"data": "reth0"}], "description": [{"data": "INSIDE"}]}],
+ "logical-interface": [{"name": [{"data": "reth0.100"}], "description": [{"data": "SERVERS-GW"}]}]}]}]}]}

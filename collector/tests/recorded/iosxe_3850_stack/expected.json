@@ -1,0 +1,6 @@
+{"hostname": "CORE-B2-01", "vendor": "Cisco", "platform": "ios", "model": "WS-C3850-48P-E", "serial": "FCW2101A0AA",
+ "os_version": "16.12.05b", "uptime_sec": 25045380,
+ "members": [
+   {"position": 1, "serial": "FCW2101A0AA", "model": "WS-C3850-48P-E", "role": "active"},
+   {"position": 2, "serial": "FCW2101B0BB", "model": "WS-C3850-48P-E", "role": "standby"},
+   {"position": 3, "serial": "FCW2101C0CC", "model": "WS-C3850-48P-E", "role": "member"}]}

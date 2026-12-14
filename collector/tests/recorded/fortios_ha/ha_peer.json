@@ -1,0 +1,4 @@
+{"http_method": "GET", "results": [
+  {"serial_no": "FG1K1FTB00000002", "vcluster_id": 0, "priority": 100, "hostname": "FW-DC-01", "primary": false},
+  {"serial_no": "FG1K1FTB00000001", "vcluster_id": 0, "priority": 200, "hostname": "FW-DC-01", "primary": true}],
+ "vdom": "root", "path": "system", "name": "ha-peer", "status": "success", "serial": "FG1K1FTB00000001", "version": "v7.2.8"}

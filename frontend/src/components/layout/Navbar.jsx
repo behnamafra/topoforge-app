@@ -24,6 +24,8 @@ import {
   X,
   Info,
   History,
+  Radar,
+  ShieldCheck,
   BellRing
 } from 'lucide-react';
 import pkg from '../../../package.json';
@@ -55,6 +57,8 @@ export default function Navbar({
   onImportJsonFile,
   onOpenUsers,
   onOpenAuditLog,
+  onOpenDiscovery,
+  onOpenWebSshSettings,
   onLogout
 }) {
   const [siteMenuOpen, setSiteMenuOpen] = useState(false);
@@ -460,6 +464,32 @@ export default function Navbar({
                 </button>
               )}
 
+              {isAdmin && (
+                <button
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onOpenDiscovery?.();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5"
+                >
+                  <Radar className="w-4 h-4 text-violet-400" />
+                  <span>Device Discovery</span>
+                </button>
+              )}
+
+              {isAdmin && (
+                <button
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onOpenWebSshSettings?.();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5"
+                >
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                  <span>Web-SSH Security</span>
+                </button>
+              )}
+
               <button
                 onClick={() => {
                   setUserMenuOpen(false);
@@ -533,7 +563,7 @@ export default function Navbar({
                   Engineered & Maintained By
                 </div>
                 <div className="text-sm font-semibold text-white mt-0.5">
-                  Behnam Afrasiyabi
+                  MABNA(BEN)
                 </div>
               </div>
             </div>

@@ -1,0 +1,7 @@
+{"hostname": "N9K-CORE-01", "vendor": "Cisco", "platform": "nxos", "model": "N9K-C93180YC-EX", "serial": "FDO22150ABC",
+ "os_version": "9.3(8)", "uptime_sec": 10380130,
+ "members": [
+   {"position": 101, "serial": "SSI15200ABC", "model": "N2K-C2248TP-1GE", "role": "fex"},
+   {"position": 102, "serial": "SSI15200DEF", "model": "N2K-C2248TP-1GE", "role": "fex"},
+   {"position": 103, "serial": "SSI15200GHI", "model": "N2K-C2248TP-1GE", "role": "fex"}],
+ "warnings": ["FEX not online: 103"]}

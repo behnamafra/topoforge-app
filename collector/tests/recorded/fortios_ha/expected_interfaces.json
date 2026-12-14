@@ -1,0 +1,8 @@
+{"interfaces": [
+ {"name": "port1", "kind": "physical", "description": "ISP-A", "admin_enabled": true, "mac": "E0:23:FF:00:00:01", "ipv4": ["203.0.113.10/29"]},
+ {"name": "port2", "kind": "physical", "admin_enabled": true, "mac": "E0:23:FF:00:00:02", "lag": "LAG-IN"},
+ {"name": "port3", "kind": "physical", "admin_enabled": true, "mac": "E0:23:FF:00:00:03", "lag": "LAG-IN"},
+ {"name": "port9", "kind": "physical", "description": "spare", "admin_enabled": false, "mac": "E0:23:FF:00:00:09"},
+ {"name": "LAG-IN", "kind": "lag", "admin_enabled": true, "mtu": 9000, "mac": "E0:23:FF:00:00:02", "ipv4": ["10.0.0.1/24", "10.0.1.1/24"]},
+ {"name": "VLAN100", "kind": "virtual", "description": "DMZ servers", "admin_enabled": true, "vrf": "DMZ", "ipv4": ["172.16.100.1/24"]}
+], "vlans": []}

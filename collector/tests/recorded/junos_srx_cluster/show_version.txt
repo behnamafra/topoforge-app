@@ -1,0 +1,13 @@
+node0:
+--------------------------------------------------------------------------
+Hostname: SRX-EDGE-01
+Model: srx1500
+Junos: 21.4R3-S5.4
+JUNOS Software Release [21.4R3-S5.4]
+
+node1:
+--------------------------------------------------------------------------
+Hostname: SRX-EDGE-01
+Model: srx1500
+Junos: 21.4R3-S5.4
+JUNOS Software Release [21.4R3-S5.4]

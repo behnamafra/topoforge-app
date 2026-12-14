@@ -1,0 +1,14 @@
+NAME: "Chassis",  DESCR: "Nexus9000 C93180YC-EX chassis"           
+PID: N9K-C93180YC-EX     ,  VID: V03  ,  SN: FDO22150ABC          
+
+NAME: "Slot 1",  DESCR: "48x10/25G + 6x40/100G Ethernet Module"  
+PID: N9K-C93180YC-EX     ,  VID: V03  ,  SN: FDO22150ABC          
+
+NAME: "Power Supply 1",  DESCR: "Nexus9000 C93180YC-EX chassis Power Supply"
+PID: NXA-PAC-650W-PE     ,  VID: V01  ,  SN: LIT21310AAA          
+
+NAME: "FEX 101 CHASSIS",  DESCR: "Fabric Extender Module: 48x1GE, 4x10GE Supervisor"
+PID: N2K-C2248TP-1GE     ,  VID: V03  ,  SN: SSI15200ABC          
+
+NAME: "FEX 102 CHASSIS",  DESCR: "Fabric Extender Module: 48x1GE, 4x10GE Supervisor"
+PID: N2K-C2248TP-1GE     ,  VID: V03  ,  SN: SSI15200DEF          

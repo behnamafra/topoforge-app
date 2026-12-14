@@ -1,0 +1,10 @@
+
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Gi1/0/2
+10   USERS                            active    Gi1/0/1
+20   PRINTERS                         active    
+99   MGMT                             active    
+200  CAMERAS                          active    
+1002 fddi-default                     act/unsup 
+1003 token-ring-default               act/unsup 

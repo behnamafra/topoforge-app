@@ -19,6 +19,8 @@ import { computeAutoLayout } from './utils/autoLayout';
 import WebSshModal from './components/modals/WebSshModal';
 import AuditLogModal from './components/modals/AuditLogModal';
 import ZabbixModal from './components/modals/ZabbixModal';
+import DiscoveryModal from './components/modals/DiscoveryModal';
+import WebSshSettingsModal from './components/modals/WebSshSettingsModal';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
 
@@ -263,6 +265,7 @@ export default function App() {
     setShowMultiSiteOverview(false);
     setZabbixModalOpen(false);
     setAuditLogOpen(false);
+    setWebSshSettingsOpen(false);
     setRemotePeerModal(null);
     setSshSessions([]);
     setActiveSshSessionId(null);
@@ -1268,6 +1271,9 @@ export default function App() {
   });
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [zabbixModalOpen, setZabbixModalOpen] = useState(false);
+  const [discoveryModalOpen, setDiscoveryModalOpen] = useState(false);
+  const [webSshSettingsOpen, setWebSshSettingsOpen] = useState(false);
+  const [webSshAllowed, setWebSshAllowed] = useState(false);
   const [zabbixData, setZabbixData] = useState(null);
   const [zabbixSyncing, setZabbixSyncing] = useState(false);
 
@@ -1427,6 +1433,30 @@ export default function App() {
       }
     } catch (_) {}
   }, [sshSessions, activeSshSessionId, isSshMinimized]);
+
+  // Whether this user may use Web-SSH (admins always; viewers only when an admin enabled it)
+  const refreshWebSshAccess = useCallback(async () => {
+    if (!currentUser) {
+      setWebSshAllowed(false);
+      return;
+    }
+    try {
+      const resp = await apiFetch('/webssh/status');
+      const data = await resp.json().catch(() => ({}));
+      const allowed = resp.ok && data.allowed === true;
+      setWebSshAllowed(allowed);
+      if (!allowed) {
+        setSshSessions([]);
+        setActiveSshSessionId(null);
+      }
+    } catch (_) {
+      setWebSshAllowed(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    refreshWebSshAccess();
+  }, [refreshWebSshAccess]);
 
   const handleOpenWebSsh = useCallback((node = null) => {
     const id = `ssh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1855,6 +1885,8 @@ export default function App() {
         zabbixData={zabbixData}
         onOpenZabbix={() => setZabbixModalOpen(true)}
         onOpenAuditLog={() => setAuditLogOpen(true)}
+        onOpenDiscovery={() => setDiscoveryModalOpen(true)}
+        onOpenWebSshSettings={() => setWebSshSettingsOpen(true)}
         onLogout={handleLogout}
       />
 
@@ -1996,7 +2028,7 @@ export default function App() {
           onToggleLayer={handleToggleLayer}
           onResetLayers={handleResetLayers}
           onDuplicateNode={handleDuplicateNode}
-          onOpenWebSsh={handleOpenWebSsh}
+          onOpenWebSsh={webSshAllowed ? handleOpenWebSsh : undefined}
           onQuickUpdateLink={handleQuickUpdateLink}
           showToast={showToast}
           pingStatuses={pingStatuses}
@@ -2122,7 +2154,7 @@ export default function App() {
           setSelectedNodeIds((prev) => prev.filter((nId) => nId !== id));
         }}
         onJumpToRemoteSite={handleJumpToRemoteSite}
-        onOpenWebSsh={handleOpenWebSsh}
+        onOpenWebSsh={webSshAllowed ? handleOpenWebSsh : undefined}
         onClose={() => setEditingNode(null)}
       />
 
@@ -2277,6 +2309,24 @@ export default function App() {
         onToast={showToast}
         onClose={() => setZabbixModalOpen(false)}
       />
+
+      {isAdmin && (
+        <WebSshSettingsModal
+          isOpen={webSshSettingsOpen}
+          onToast={showToast}
+          onSaved={refreshWebSshAccess}
+          onClose={() => setWebSshSettingsOpen(false)}
+        />
+      )}
+
+      {isAdmin && (
+        <DiscoveryModal
+          isOpen={discoveryModalOpen}
+          activeSite={activeSite}
+          onToast={showToast}
+          onClose={() => setDiscoveryModalOpen(false)}
+        />
+      )}
 
       <AuditLogModal
         isOpen={auditLogOpen}

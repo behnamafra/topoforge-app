@@ -1,0 +1,5 @@
+NAME: "1", DESCR: "WS-C2960G-24TC-L"
+PID: WS-C2960G-24TC-L  , VID: V03  , SN: FOC1150Z0AB
+
+NAME: "GigabitEthernet0/24", DESCR: "1000BaseSX SFP"
+PID:                     , VID:      , SN: FNS11240ABC

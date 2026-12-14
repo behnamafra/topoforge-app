@@ -1,0 +1,6 @@
+{"TABLE_vrf": {"ROW_vrf": [{"vrf-name-out": "management"}, {"vrf-name-out": "default"}]},
+ "TABLE_intf": {"ROW_intf": [
+  {"intf-name": "mgmt0", "proto-state": "up", "prefix": "10.255.0.13", "masklen": "24"},
+  {"intf-name": "Vlan100", "proto-state": "up", "prefix": "10.100.0.2", "masklen": "24",
+   "TABLE_secondary_address": {"ROW_secondary_address": {"prefix1": "10.100.1.2", "masklen1": "24"}}}
+ ]}}

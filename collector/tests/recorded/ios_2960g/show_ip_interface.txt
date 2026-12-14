@@ -1,0 +1,6 @@
+Vlan1 is up, line protocol is up
+  Internet address is 10.20.2.11/24
+GigabitEthernet0/1 is up, line protocol is up
+  Internet protocol processing disabled
+GigabitEthernet0/24 is up, line protocol is up
+  Internet protocol processing disabled

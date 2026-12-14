@@ -1,0 +1,21 @@
+node0:
+--------------------------------------------------------------------------
+Hardware inventory:
+Item             Version  Part number  Serial number     Description
+Chassis                                DB4419AF0123      SRX1500
+Midplane         REV 08   750-058562   ACMJ1234          SRX1500
+Pseudo CB 0     
+Routing Engine 0          BUILTIN      BUILTIN           SRX Routing Engine
+FPC 0            REV 08   711-053832   ACMK5678          FEB
+  PIC 0                   BUILTIN      BUILTIN           12x1G-T-4x1G-SFP-4x10G
+Power Supply 0   REV 01   740-070138   1EDN9100001       PS 400W 90-264V AC in
+
+node1:
+--------------------------------------------------------------------------
+Hardware inventory:
+Item             Version  Part number  Serial number     Description
+Chassis                                DB4419AF0456      SRX1500
+Midplane         REV 08   750-058562   ACMJ5678          SRX1500
+Pseudo CB 0     
+Routing Engine 0          BUILTIN      BUILTIN           SRX Routing Engine
+FPC 0            REV 08   711-053832   ACMK9012          FEB

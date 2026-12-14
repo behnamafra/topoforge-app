@@ -1,0 +1,25 @@
+{"multi-routing-engine-results": [{"multi-routing-engine-item": [
+ {"re-name": [{"data": "node0"}], "interface-information": [{"physical-interface": [
+   {"name": [{"data": "ge-0/0/0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+    "logical-interface": [{"name": [{"data": "ge-0/0/0.0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+      "address-family": [{"address-family-name": [{"data": "inet"}], "interface-address": [{"ifa-local": [{"data": "203.0.113.2/30"}]}]}]}]},
+   {"name": [{"data": "ge-0/0/1"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+    "logical-interface": [{"name": [{"data": "ge-0/0/1.0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+      "address-family": [{"address-family-name": [{"data": "aenet"}], "ae-bundle-name": [{"data": "reth0.0"}]}]}]},
+   {"name": [{"data": "ge-0/0/2"}], "admin-status": [{"data": "down"}], "oper-status": [{"data": "down"}]},
+   {"name": [{"data": "reth0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+    "logical-interface": [
+     {"name": [{"data": "reth0.100"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+      "address-family": [{"address-family-name": [{"data": "inet"}], "interface-address": [{"ifa-local": [{"data": "10.100.0.1/24"}]}]}]}]},
+   {"name": [{"data": "fxp0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+    "logical-interface": [{"name": [{"data": "fxp0.0"}], "address-family": [{"address-family-name": [{"data": "inet"}], "interface-address": [{"ifa-local": [{"data": "10.255.0.14/24"}]}]}]}]},
+   {"name": [{"data": "lo0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+    "logical-interface": [{"name": [{"data": "lo0.16384"}], "address-family": [{"address-family-name": [{"data": "inet"}], "interface-address": [{"ifa-local": [{"data": "127.0.0.1"}]}]}]}]},
+   {"name": [{"data": "gr-0/0/0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}]},
+   {"name": [{"data": "fab0"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}]}
+ ]}]},
+ {"re-name": [{"data": "node1"}], "interface-information": [{"physical-interface": [
+   {"name": [{"data": "ge-7/0/1"}], "admin-status": [{"data": "up"}], "oper-status": [{"data": "up"}],
+    "logical-interface": [{"name": [{"data": "ge-7/0/1.0"}], "address-family": [{"address-family-name": [{"data": "aenet"}], "ae-bundle-name": [{"data": "reth0.0"}]}]}]}
+ ]}]}
+]}]}

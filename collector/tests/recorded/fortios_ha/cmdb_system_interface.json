@@ -1,0 +1,9 @@
+{"http_method": "GET", "results": [
+ {"name": "port1", "vdom": "root", "type": "physical", "status": "up", "ip": "203.0.113.10 255.255.255.248", "description": "ISP-A", "macaddr": "e0:23:ff:00:00:01", "mtu-override": "disable", "mtu": 1500},
+ {"name": "port2", "vdom": "root", "type": "physical", "status": "up", "ip": "0.0.0.0 0.0.0.0", "macaddr": "e0:23:ff:00:00:02"},
+ {"name": "port3", "vdom": "root", "type": "physical", "status": "up", "ip": "0.0.0.0 0.0.0.0", "macaddr": "e0:23:ff:00:00:03"},
+ {"name": "port9", "vdom": "root", "type": "physical", "status": "down", "ip": "0.0.0.0 0.0.0.0", "alias": "spare", "macaddr": "e0:23:ff:00:00:09"},
+ {"name": "LAG-IN", "vdom": "root", "type": "aggregate", "status": "up", "ip": "10.0.0.1 255.255.255.0", "member": [{"interface-name": "port2"}, {"interface-name": "port3"}],
+  "secondaryip": [{"id": 1, "ip": "10.0.1.1 255.255.255.0"}], "mtu-override": "enable", "mtu": 9000, "macaddr": "e0:23:ff:00:00:02"},
+ {"name": "VLAN100", "vdom": "DMZ", "type": "vlan", "status": "up", "ip": "172.16.100.1 255.255.255.0", "vlanid": 100, "interface": "LAG-IN", "description": "DMZ servers"}
+], "vdom": "root", "status": "success"}

@@ -13,42 +13,21 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Lock
+  Lock,
+  ShieldCheck,
+  ShieldAlert
 } from 'lucide-react';
+import { apiFetch } from '../../api/client';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 
-function isTopoForgeToken(val) {
-  if (typeof val !== 'string') return false;
-  const trimmed = val.trim();
-  const parts = trimmed.split('.');
-  if (parts.length !== 2 || parts[0].length < 10 || parts[1].length < 10) return false;
-  try {
-    const b64 = parts[0].replace(/-/g, '+').replace(/_/g, '/');
-    const payload = JSON.parse(atob(b64));
-    return Boolean(payload && payload.id && payload.role && payload.exp);
-  } catch {
-    return false;
-  }
-}
-
-function getSessionToken() {
-  for (const store of [window.localStorage, window.sessionStorage]) {
-    try {
-      for (let i = 0; i < store.length; i++) {
-        const key = store.key(i);
-        const raw = key ? store.getItem(key) : null;
-        if (!raw) continue;
-        if (isTopoForgeToken(raw)) return raw.trim();
-        try {
-          const parsed = JSON.parse(raw);
-          if (parsed && isTopoForgeToken(parsed.token)) return parsed.token.trim();
-        } catch (_) {}
-      }
-    } catch (_) {}
-  }
-  return '';
+/** One-time ticket for the WebSocket upgrade; the session token never appears in a URL. */
+async function fetchSshTicket() {
+  const resp = await apiFetch('/webssh/ticket', { method: 'POST' });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(data.error || `Ticket request failed (HTTP ${resp.status})`);
+  return data.ticket;
 }
 
 function extractInitialHost(node) {
@@ -85,6 +64,8 @@ function SshSessionPane({
 
   const [status, setStatus] = useState('idle'); // idle | connecting | connected | disconnected | error
   const [statusMessage, setStatusMessage] = useState('');
+  const [hostKeyPrompt, setHostKeyPrompt] = useState(null); // { host, port, keyType, fingerprint }
+  const [hostKeyAlert, setHostKeyAlert] = useState(null); // { host, port, expected, fingerprint }
 
   const terminalContainerRef = useRef(null);
   const termRef = useRef(null);
@@ -220,18 +201,13 @@ function SshSessionPane({
       return;
     }
 
-    const token = getSessionToken();
-    if (!token) {
-      setStatus('error');
-      setStatusMessage('Session token missing. Please refresh or log in again.');
-      return;
-    }
-
     closeWebSocket();
+    setHostKeyPrompt(null);
+    setHostKeyAlert(null);
     setStatus('connecting');
     setStatusMessage(`Connecting to ${cleanUser}@${cleanHost}:${port || 22}...`);
 
-    requestAnimationFrame(() => {
+    const openSocket = (ticket) => requestAnimationFrame(() => {
       fitAddonRef.current?.fit();
       const cols = termRef.current?.cols || 100;
       const rows = termRef.current?.rows || 30;
@@ -241,7 +217,7 @@ function SshSessionPane({
       );
 
       const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${wsProto}//${window.location.host}/api/ssh-ws?token=${encodeURIComponent(token)}`;
+      const wsUrl = `${wsProto}//${window.location.host}/api/ssh-ws?ticket=${encodeURIComponent(ticket)}`;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
@@ -270,9 +246,22 @@ function SshSessionPane({
 
         if (msg.type === 'output') {
           termRef.current?.write(msg.data);
+        } else if (msg.type === 'hostkey') {
+          if (msg.status === 'new') {
+            setHostKeyPrompt({ host: msg.host, port: msg.port, keyType: msg.keyType, fingerprint: msg.fingerprint });
+            termRef.current?.writeln(
+              `\r\n\x1b[33m[Host key] First connection to ${msg.host}:${msg.port}. ${msg.keyType} ${msg.fingerprint}\x1b[0m`
+            );
+          } else if (msg.status === 'changed') {
+            setHostKeyAlert({ host: msg.host, port: msg.port, expected: msg.expected, fingerprint: msg.fingerprint });
+            termRef.current?.writeln(
+              `\r\n\x1b[41;97m WARNING: HOST KEY CHANGED for ${msg.host}:${msg.port} \x1b[0m\r\n\x1b[31m expected ${msg.expected}\r\n received ${msg.fingerprint}\x1b[0m`
+            );
+          }
         } else if (msg.type === 'status') {
           setStatus(msg.status);
           setStatusMessage(msg.message || '');
+          if (msg.status !== 'connecting') setHostKeyPrompt(null);
           if (msg.status === 'connected') {
             requestAnimationFrame(() => {
               syncTerminalSize();
@@ -282,6 +271,7 @@ function SshSessionPane({
             termRef.current?.writeln(`\r\n\x1b[33m[${msg.message || 'Session closed'}]\x1b[0m`);
           }
         } else if (msg.type === 'error') {
+          setHostKeyPrompt(null);
           setStatus('error');
           setStatusMessage(msg.message || 'Connection failed');
           termRef.current?.writeln(
@@ -302,9 +292,29 @@ function SshSessionPane({
         }
       };
     });
+
+    fetchSshTicket()
+      .then((ticket) => openSocket(ticket))
+      .catch((err) => {
+        setStatus('error');
+        setStatusMessage(err.message || 'Web-SSH is not available.');
+        termRef.current?.writeln(`\r\n\x1b[31m[Web-SSH] ${err.message || 'Not available'}\x1b[0m`);
+      });
+  };
+
+  const answerHostKey = (accept) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'hostkey-response', accept }));
+    }
+    if (accept) {
+      termRef.current?.writeln('\x1b[32m[Host key] Trusted and saved.\x1b[0m');
+    }
+    setHostKeyPrompt(null);
   };
 
   const handleDisconnect = () => {
+    setHostKeyPrompt(null);
     closeWebSocket();
     setStatus('disconnected');
     setStatusMessage('Disconnected by user.');
@@ -494,7 +504,73 @@ function SshSessionPane({
             : 'flex-1 min-h-0 p-2.5 bg-[#0d1117] flex flex-col overflow-hidden'
         }
       >
-        <div ref={terminalContainerRef} className="w-full h-full" />
+        <div className="relative w-full h-full">
+          <div ref={terminalContainerRef} className="w-full h-full" />
+
+          {hostKeyPrompt && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/60 p-4">
+              <div className="w-full max-w-lg bg-[#161b22] border border-amber-500/40 rounded-2xl p-5 shadow-2xl space-y-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-amber-300">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Verify the host key of {hostKeyPrompt.host}:{hostKeyPrompt.port}</span>
+                </div>
+                <p className="text-xs text-neutral-300 leading-relaxed">
+                  This is the first connection to this device. Compare the fingerprint with the device
+                  (for example <span className="font-mono text-neutral-200">show crypto key mypubkey</span> or
+                  <span className="font-mono text-neutral-200"> ssh-keygen -lf</span>). Once trusted, any later change
+                  of this key will block the connection.
+                </p>
+                <div className="bg-[#0d1117] border border-neutral-800 rounded-lg px-3 py-2">
+                  <div className="text-[10px] uppercase tracking-wide text-neutral-500">{hostKeyPrompt.keyType}</div>
+                  <div className="font-mono text-xs text-neutral-100 break-all">{hostKeyPrompt.fingerprint}</div>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => answerHostKey(false)}
+                    className="px-3 py-1.5 text-xs font-medium text-neutral-200 bg-neutral-800 hover:bg-neutral-700 rounded-lg"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => answerHostKey(true)}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg"
+                  >
+                    Trust and connect
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {hostKeyAlert && (
+            <div className="absolute left-3 right-3 top-3 z-10 bg-red-950/95 border border-red-500/50 rounded-xl p-3 shadow-2xl">
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <div className="text-xs text-red-100 space-y-1 min-w-0">
+                  <div className="font-semibold">
+                    Host key changed for {hostKeyAlert.host}:{hostKeyAlert.port}. Connection refused.
+                  </div>
+                  <div className="text-red-200/90">
+                    This can mean someone is intercepting the connection. If the device was replaced or its SSH key
+                    regenerated, an administrator can remove the old key under Web-SSH Security.
+                  </div>
+                  <div className="font-mono text-[11px] text-red-200/80 break-all">expected {hostKeyAlert.expected}</div>
+                  <div className="font-mono text-[11px] text-red-200/80 break-all">received {hostKeyAlert.fingerprint}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHostKeyAlert(null)}
+                  className="ml-auto p-0.5 text-red-300 hover:text-white"
+                  title="Dismiss"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

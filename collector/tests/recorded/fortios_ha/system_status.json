@@ -1,0 +1,2 @@
+{"http_method": "GET", "results": {"model_name": "FortiGate", "model_number": "1100F", "model": "FGT1100F", "hostname": "FW-DC-01", "log_disk_status": "available"},
+ "vdom": "root", "path": "system", "name": "status", "status": "success", "serial": "FG1K1FTB00000001", "version": "v7.2.8", "build": 1639}

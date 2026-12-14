@@ -1,0 +1,37 @@
+Cisco IOS XE Software, Version 16.12.05b
+Cisco IOS Software [Gibraltar], Catalyst L3 Switch Software (CAT3K_CAA-UNIVERSALK9-M), Version 16.12.5b, RELEASE SOFTWARE (fc3)
+Technical Support: http://www.cisco.com/techsupport
+Copyright (c) 1986-2021 by Cisco Systems, Inc.
+Compiled Thu 25-Mar-21 13:21 by mcpre
+
+ROM: IOS-XE ROMMON
+BOOTLDR: CAT3K_CAA Boot Loader (CAT3K_CAA-HBOOT-M) Version 4.78, RELEASE SOFTWARE (P)
+
+CORE-B2-01 uptime is 41 weeks, 2 days, 21 hours, 3 minutes
+Uptime for this control processor is 41 weeks, 2 days, 21 hours, 5 minutes
+System returned to ROM by Power Failure
+System image file is "flash:packages.conf"
+Last reload reason: Power Failure
+
+cisco WS-C3850-48P (MIPS) processor (revision V07) with 797944K/6147K bytes of memory.
+Processor board ID FCW2101A0AA
+3 Virtual Ethernet interfaces
+156 Gigabit Ethernet interfaces
+12 Ten Gigabit Ethernet interfaces
+
+Base Ethernet MAC Address          : 70:69:5a:11:22:00
+Motherboard Assembly Number        : 73-15800-08
+Motherboard Serial Number          : FOC21010AAA
+Model Revision Number              : V07
+Motherboard Revision Number        : C0
+Model Number                       : WS-C3850-48P
+System Serial Number               : FCW2101A0AA
+
+
+Switch Ports Model              SW Version        SW Image              Mode   
+------ ----- -----              ----------        ----------            ----   
+*    1 56    WS-C3850-48P       16.12.5b          CAT3K_CAA-UNIVERSALK9 INSTALL
+     2 56    WS-C3850-48P       16.12.5b          CAT3K_CAA-UNIVERSALK9 INSTALL
+     3 56    WS-C3850-48P       16.12.5b          CAT3K_CAA-UNIVERSALK9 INSTALL
+
+Configuration register is 0x102

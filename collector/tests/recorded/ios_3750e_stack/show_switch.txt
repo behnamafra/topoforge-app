@@ -1,0 +1,6 @@
+Switch/Stack Mac Address : 001e.f7aa.bb00
+                                           H/W   Current
+Switch#  Role   Mac Address     Priority Version  State 
+----------------------------------------------------------
+*1       Master 001e.f7aa.bb00     15     0       Ready               
+ 2       Member 001e.f7aa.cc00     1      0       Ready               

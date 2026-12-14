@@ -15,6 +15,7 @@ const usersRoutes = require('./routes/users.routes');
 const topologyRoutes = require('./routes/topology.routes');
 const netboxRoutes = require('./routes/netbox.routes');
 const auditRoutes = require('./routes/audit.routes');
+const websshRoutes = require('./routes/webssh.routes');
 const { auditMiddleware } = require('./services/auditLog.service');
 const { registerModules } = require('./modules');
 const { attachSshWebSocketServer } = require('./services/sshTerminal.service');
@@ -29,6 +30,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/netbox', netboxRoutes);
+app.use('/api/webssh', websshRoutes);
 app.use('/api', topologyRoutes);
 
 // 5. Register optional plugin modules (Zabbix, Ping Check, Audit Log)

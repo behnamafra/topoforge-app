@@ -1,0 +1,6 @@
+  FEX         FEX           FEX                       FEX               
+Number    Description      State            Model            Serial     
+------------------------------------------------------------------------
+101        FEX0101                Online    N2K-C2248TP-1GE   SSI15200ABC
+102        FEX0102                Online    N2K-C2248TP-1GE   SSI15200DEF
+103        FEX0103               Offline    N2K-C2248TP-1GE   SSI15200GHI

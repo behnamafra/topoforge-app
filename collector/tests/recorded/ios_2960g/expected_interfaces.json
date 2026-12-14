@@ -1,0 +1,5 @@
+{"interfaces": [
+ {"name": "Vlan1", "kind": "virtual", "admin_enabled": true, "oper_up": true, "mtu": 1500, "speed_mbps": 1000, "mac": "00:1B:D5:11:22:40", "ipv4": ["10.20.2.11/24"]},
+ {"name": "GigabitEthernet0/1", "kind": "physical", "description": "PRINTER-2F", "admin_enabled": true, "oper_up": true, "mtu": 1500, "speed_mbps": 100, "mac": "00:1B:D5:11:22:01", "mode": "access", "access_vlan": 20},
+ {"name": "GigabitEthernet0/24", "kind": "physical", "description": "UPLINK", "admin_enabled": true, "oper_up": true, "mtu": 1500, "speed_mbps": 1000, "mac": "00:1B:D5:11:22:18", "mode": "tagged-all", "native_vlan": 1}
+], "vlans": [{"vid": 1, "name": "default"}, {"vid": 20, "name": "PRINTERS"}]}

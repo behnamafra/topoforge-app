@@ -1,0 +1,5 @@
+{"hostname": "FW-DC-01", "vendor": "Fortinet", "platform": "fortios", "model": "FG-1100F", "serial": "FG1K1FTB00000001",
+ "os_version": "7.2.8", "uptime_sec": null,
+ "members": [
+   {"position": 0, "serial": "FG1K1FTB00000001", "model": "FG-1100F", "role": "primary"},
+   {"position": 1, "serial": "FG1K1FTB00000002", "model": "FG-1100F", "role": "secondary"}]}

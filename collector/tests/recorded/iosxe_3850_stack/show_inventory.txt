@@ -1,0 +1,20 @@
+NAME: "c38xx Stack", DESCR: "c38xx Stack"
+PID: WS-C3850-48P-E    , VID: V07  , SN: FCW2101A0AA
+
+NAME: "Switch 1", DESCR: "WS-C3850-48P-E"
+PID: WS-C3850-48P-E    , VID: V07  , SN: FCW2101A0AA
+
+NAME: "Switch 1 - Power Supply A", DESCR: "Switch 1 - Power Supply A"
+PID: PWR-C1-715WAC     , VID: V02  , SN: LIT2050AAAA
+
+NAME: "Switch 2", DESCR: "WS-C3850-48P-E"
+PID: WS-C3850-48P-E    , VID: V07  , SN: FCW2101B0BB
+
+NAME: "Switch 2 - Power Supply A", DESCR: "Switch 2 - Power Supply A"
+PID: PWR-C1-715WAC     , VID: V02  , SN: LIT2050BBBB
+
+NAME: "Switch 3", DESCR: "WS-C3850-48P-E"
+PID: WS-C3850-48P-E    , VID: V07  , SN: FCW2101C0CC
+
+NAME: "Te1/1/1", DESCR: "SFP-10GBase-LR"
+PID: SFP-10G-LR          , VID: V02  , SN: FNS20100AAA

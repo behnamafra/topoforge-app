@@ -143,12 +143,12 @@ export default function CanvasContextMenu({
         {/* Direct Management / Console Links */}
         {(node.url || cleanHostIp || !isRemotePeer) && (
           <div className="py-1 border-t border-neutral-800">
-            {!isRemotePeer && (
+            {!isRemotePeer && onOpenWebSsh && (
               <button
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenWebSsh?.(node);
+                  onOpenWebSsh(node);
                 }}
                 className="w-full px-3.5 py-1.5 text-left text-emerald-300 hover:bg-emerald-500/15 flex items-center gap-2.5 transition-colors font-medium"
               >

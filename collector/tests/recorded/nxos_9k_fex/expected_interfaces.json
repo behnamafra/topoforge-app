@@ -1,0 +1,9 @@
+{"interfaces": [
+ {"name": "mgmt0", "kind": "physical", "description": "OOB", "admin_enabled": true, "oper_up": true, "mtu": 1500, "speed_mbps": 1000, "mac": "52:54:00:11:22:33", "vrf": "management", "ipv4": ["10.255.0.13/24"]},
+ {"name": "Ethernet1/1", "kind": "physical", "description": "SERVER-01", "admin_enabled": true, "oper_up": true, "mtu": 9216, "speed_mbps": 10000, "mac": "00:DE:FB:11:22:01", "mode": "access", "access_vlan": 100},
+ {"name": "Ethernet1/49", "kind": "physical", "description": "VPC-PEER", "admin_enabled": true, "oper_up": true, "mtu": 9216, "speed_mbps": 100000, "mac": "00:DE:FB:11:22:49", "mode": "tagged-all", "native_vlan": 1, "lag": "port-channel10"},
+ {"name": "Ethernet101/1/1", "kind": "physical", "admin_enabled": true, "oper_up": false, "mtu": 1500, "speed_mbps": 1000, "mac": "00:DE:FB:11:33:01", "mode": "access", "access_vlan": 100},
+ {"name": "port-channel10", "kind": "lag", "description": "VPC-PEER-LINK", "admin_enabled": true, "oper_up": true, "mtu": 9216, "speed_mbps": 100000, "mac": "00:DE:FB:11:22:49", "mode": "tagged", "native_vlan": 999, "allowed_vlans": [100, 200, 201]},
+ {"name": "Vlan100", "kind": "virtual", "description": "SERVERS", "admin_enabled": true, "oper_up": true, "mtu": 1500, "mac": "00:DE:FB:11:22:FF", "ipv4": ["10.100.0.2/24", "10.100.1.2/24"]}
+],
+ "vlans": [{"vid": 1, "name": "default"}, {"vid": 100, "name": "SERVERS"}, {"vid": 200, "name": "STORAGE"}]}

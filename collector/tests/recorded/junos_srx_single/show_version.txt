@@ -1,0 +1,4 @@
+Hostname: SRX-BR-07
+Model: srx345
+Junos: 20.4R3-S2.6
+JUNOS Software Release [20.4R3-S2.6]

@@ -1,0 +1,5 @@
+{"hostname": "DIST-B1-01", "vendor": "Cisco", "platform": "ios", "model": "WS-C3750E-48PD-S", "serial": "FDO1234A1BC",
+ "os_version": "15.0(2)SE11", "uptime_sec": 71817120,
+ "members": [
+   {"position": 1, "serial": "FDO1234A1BC", "model": "WS-C3750E-48PD-S", "role": "master"},
+   {"position": 2, "serial": "FDO1234B2CD", "model": "WS-C3750E-48PD-S", "role": "member"}]}

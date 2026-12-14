@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { Pencil, Eye, Trash2 } from 'lucide-react';
-import { NODE_CENTER_OFFSET, LINK_COLORS, resolveLinkStrokeColor, resolveLinkDashArray } from '../../constants/topology';
+import { NODE_SIZE, NODE_CENTER_OFFSET, LINK_COLORS, resolveLinkStrokeColor, resolveLinkDashArray } from '../../constants/topology';
 import { buildParallelLinkMap, computeLinkGeometry } from '../../utils/linkGeometry';
+import { computeOrthoRoutes } from '../../utils/orthoRouter';
 import { parseBandwidthToMbps } from '../../utils/bandwidth';
 
 export default function LinksLayer({
@@ -31,6 +32,31 @@ export default function LinksLayer({
   }, [nodes]);
 
   const computedLinks = useMemo(() => {
+    const posOf = (n) => localNodePositions[n.id] || { x: n.x, y: n.y };
+
+    // 90° links are routed together (edge ports, corridor tracks, obstacle detours, line jumps)
+    const orthoEntries = [];
+    links.forEach((link) => {
+      if (link.lineStyle !== 'orthogonal') return;
+      const s = nodeMap.get(link.sourceId);
+      const t = nodeMap.get(link.targetId);
+      if (!s || !t || s.id === t.id) return;
+      orthoEntries.push({
+        id: link.id,
+        sourceId: s.id,
+        targetId: t.id,
+        source: posOf(s),
+        target: posOf(t),
+        srcLabel: showPortLabels ? link.sourcePort : '',
+        dstLabel: showPortLabels ? link.targetPort : ''
+      });
+    });
+    const orthoMap = computeOrthoRoutes(
+      orthoEntries,
+      NODE_SIZE,
+      nodes.map((n) => ({ id: n.id, ...posOf(n) }))
+    );
+
     return links
       .map((link) => {
         const sourceNode = nodeMap.get(link.sourceId);
@@ -46,7 +72,7 @@ export default function LinksLayer({
           y: targetNode.y
         };
 
-        const geom = computeLinkGeometry({
+        const geom = orthoMap.get(link.id) || computeLinkGeometry({
           x1: sourcePos.x + NODE_CENTER_OFFSET,
           y1: sourcePos.y + NODE_CENTER_OFFSET,
           x2: targetPos.x + NODE_CENTER_OFFSET,
@@ -60,7 +86,7 @@ export default function LinksLayer({
         return { link, sourceNode, targetNode, geom };
       })
       .filter(Boolean);
-  }, [links, nodeMap, localNodePositions, parallelMap]);
+  }, [links, nodes, nodeMap, localNodePositions, parallelMap, showPortLabels]);
 
   const selectedEntry = selectedLinkId
     ? computedLinks.find((entry) => entry.link.id === selectedLinkId)

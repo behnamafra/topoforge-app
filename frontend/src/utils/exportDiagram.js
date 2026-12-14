@@ -10,6 +10,7 @@ import {
 } from '../constants/topology';
 import { getDeviceIconInnerSvg } from '../components/icons/DeviceIcons';
 import { buildParallelLinkMap, computeLinkGeometry } from './linkGeometry';
+import { computeOrthoRoutes } from './orthoRouter';
 
 function hexToRgba(hex, alpha) {
   const clean = (hex || '#3b82f6').replace('#', '');
@@ -146,6 +147,33 @@ function buildTopologySvg({ site, nodes, links, zones, annotations = [], localNo
     maxY = Math.max(maxY, r.y + r.height + 20);
   });
 
+  // Same global 90° routing as the canvas, so exports match what the user sees
+  const posOf = (n) => localNodePositions[n.id] || { x: n.x, y: n.y };
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const orthoMap = computeOrthoRoutes(
+    links
+      .filter((l) => l.lineStyle === 'orthogonal' && nodeById.has(l.sourceId) && nodeById.has(l.targetId) && l.sourceId !== l.targetId)
+      .map((l) => ({
+        id: l.id,
+        sourceId: l.sourceId,
+        targetId: l.targetId,
+        source: posOf(nodeById.get(l.sourceId)),
+        target: posOf(nodeById.get(l.targetId)),
+        srcLabel: l.sourcePort || '',
+        dstLabel: l.targetPort || ''
+      })),
+    NODE_SIZE,
+    nodes.map((n) => ({ id: n.id, ...posOf(n) }))
+  );
+  orthoMap.forEach((g) => {
+    g.points.forEach((p) => {
+      minX = Math.min(minX, p.x - 20);
+      minY = Math.min(minY, p.y - 20);
+      maxX = Math.max(maxX, p.x + 20);
+      maxY = Math.max(maxY, p.y + 20);
+    });
+  });
+
   annotations.forEach((a) => {
     const r = localAnnotationRects[a.id] || a;
     minX = Math.min(minX, r.x - 15);
@@ -200,7 +228,7 @@ function buildTopologySvg({ site, nodes, links, zones, annotations = [], localNo
       const sPos = localNodePositions[src.id] || { x: src.x, y: src.y };
       const tPos = localNodePositions[dst.id] || { x: dst.x, y: dst.y };
 
-      const geom = computeLinkGeometry({
+      const geom = orthoMap.get(link.id) || computeLinkGeometry({
         x1: sPos.x + NODE_CENTER_OFFSET,
         y1: sPos.y + NODE_CENTER_OFFSET,
         x2: tPos.x + NODE_CENTER_OFFSET,

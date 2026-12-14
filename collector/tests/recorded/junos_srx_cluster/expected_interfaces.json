@@ -1,0 +1,10 @@
+{"interfaces": [
+ {"name": "ge-0/0/0", "kind": "physical", "description": "ISP-A", "admin_enabled": true, "oper_up": true, "ipv4": ["203.0.113.2/30"]},
+ {"name": "ge-0/0/1", "kind": "physical", "admin_enabled": true, "oper_up": true, "lag": "reth0"},
+ {"name": "ge-0/0/2", "kind": "physical", "admin_enabled": false, "oper_up": false},
+ {"name": "reth0", "kind": "lag", "description": "INSIDE", "admin_enabled": true, "oper_up": true},
+ {"name": "reth0.100", "kind": "virtual", "description": "SERVERS-GW", "admin_enabled": true, "oper_up": true, "ipv4": ["10.100.0.1/24"]},
+ {"name": "fxp0", "kind": "physical", "admin_enabled": true, "oper_up": true, "ipv4": ["10.255.0.14/24"]},
+ {"name": "lo0", "kind": "virtual", "admin_enabled": true, "oper_up": true},
+ {"name": "ge-7/0/1", "kind": "physical", "admin_enabled": true, "oper_up": true, "lag": "reth0"}
+], "vlans": []}

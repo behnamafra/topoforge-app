@@ -12,3 +12,17 @@ src_backup_*/
 backend/.patch-backup-*/
 topoforge-fix-*.sh
 topoforge-diagnose-node.sh
+collector/.venv/
+__pycache__/
+.patch-backup-*/
+# TopoForge: not for git
+.patch-backup-*/
+node_modules/
+frontend/dist/
+backend/database.db*
+backend/*.db
+collector/.venv/
+collector/wheels/
+__pycache__/
+.pytest_cache/
+*.env

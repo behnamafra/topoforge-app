@@ -6,6 +6,7 @@ const pingRoutes = require('./ping/ping.routes');
 const { startPingMonitor } = require('./ping/pingMonitor.service');
 const zabbixRoutes = require('./zabbix/zabbix.routes');
 const { startZabbixMonitor } = require('./zabbix/zabbix.service');
+const discovery = require('./discovery/discovery.routes');
 
 function registerModules(app) {
   app.use('/api/ping', pingRoutes);
@@ -13,6 +14,9 @@ function registerModules(app) {
 
   app.use('/api/zabbix', zabbixRoutes);
   startZabbixMonitor();
+
+  app.use('/api/discovery', discovery.router);
+  app.use('/api/internal/collector', discovery.collectorRouter);
 }
 
 module.exports = { registerModules };

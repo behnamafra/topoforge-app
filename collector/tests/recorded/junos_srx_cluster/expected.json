@@ -1,0 +1,5 @@
+{"hostname": "SRX-EDGE-01", "vendor": "Juniper", "platform": "junos", "model": "SRX1500", "serial": "DB4419AF0123",
+ "os_version": "21.4R3-S5.4", "uptime_sec": null,
+ "members": [
+   {"position": 0, "serial": "DB4419AF0123", "model": "SRX1500", "role": "primary"},
+   {"position": 1, "serial": "DB4419AF0456", "model": "SRX1500", "role": "secondary"}]}

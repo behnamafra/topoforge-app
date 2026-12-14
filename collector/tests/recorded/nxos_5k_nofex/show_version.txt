@@ -1,0 +1,21 @@
+Cisco Nexus Operating System (NX-OS) Software
+TAC support: http://www.cisco.com/tac
+Copyright (c) 2002-2019, Cisco Systems, Inc. All rights reserved.
+
+Software
+  BIOS:      version 2.0.0
+  loader:    version N/A
+  kickstart: version 7.3(8)N1(1)
+  system:    version 7.3(8)N1(1)
+  power-seq: Module 1: version v1.0
+  BIOS compile time:       02/07/2019
+  kickstart image file is: bootflash:///n5000-uk9-kickstart.7.3.8.N1.1.bin
+
+Hardware
+  cisco Nexus 5548 Chassis ("O2 32X10GE/Modular Universal Platform Supervisor")
+  Intel(R) Xeon(R) CPU         with 8253848 kB of memory.
+  Processor Board ID FOC16012ABC
+
+  Device name: N5K-AGG-01
+  bootflash:    2007040 kB
+Kernel uptime is 12 day(s), 0 hour(s), 5 minute(s), 0 second(s)

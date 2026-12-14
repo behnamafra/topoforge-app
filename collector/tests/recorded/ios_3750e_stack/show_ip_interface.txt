@@ -1,0 +1,19 @@
+Vlan10 is up, line protocol is up
+  Internet address is 10.10.10.2/24
+  Broadcast address is 255.255.255.255
+  Secondary address 10.10.11.2/24
+  MTU is 1500 bytes
+Vlan99 is administratively down, line protocol is down
+  Internet address is 192.168.99.2/24
+  Broadcast address is 255.255.255.255
+  VPN Routing/Forwarding "MGMT"
+GigabitEthernet1/0/1 is up, line protocol is up
+  Internet protocol processing disabled
+GigabitEthernet1/0/2 is down, line protocol is down
+  Internet protocol processing disabled
+GigabitEthernet1/0/49 is up, line protocol is up
+  Internet protocol processing disabled
+GigabitEthernet2/0/49 is up, line protocol is up
+  Internet protocol processing disabled
+Port-channel1 is up, line protocol is up
+  Internet protocol processing disabled
