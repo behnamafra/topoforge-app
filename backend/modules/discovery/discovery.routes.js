@@ -5,6 +5,7 @@ const { getOrCreateConfigSecret } = require('../../services/crypto.service');
 const svc = require('./discovery.service');
 const inventory = require('./inventory.service');
 const { searchNetboxDevices } = require('./netboxLookup');
+const newdev = require('./newdevices.service');
 
 // ------------------------------------------------------------------ admin API (/api/discovery)
 const router = express.Router();
@@ -80,6 +81,42 @@ router.post('/changesets/:id/apply', wrapAsync((req) =>
   changesets.applyChangeset(req.params.id, { username: req.user?.username, role: req.user?.role, ip: req.ip })
 ));
 
+// ---- Phase 5: new devices (inbox, allowed subnets, sweeps, approval)
+const who = (req) => ({ username: req.user?.username, role: req.user?.role, ip: req.ip });
+router.get('/newdevices/scope', wrap(() => newdev.getScope()));
+router.put('/newdevices/scope', wrap((req) => newdev.updateScope(req.body || {})));
+router.get('/newdevices/candidates', wrap((req) => newdev.listCandidates(req.query.status || 'pending')));
+router.post('/newdevices/candidates/:id/ignore', wrap((req) => newdev.setStatus(req.params.id, 'ignored', req.user?.username)));
+router.post('/newdevices/candidates/:id/unignore', wrap((req) => newdev.setStatus(req.params.id, 'pending', req.user?.username)));
+router.post('/newdevices/candidates/:id/probe', wrap((req) => newdev.probeCandidate(req.params.id, req.user?.username)));
+router.get('/newdevices/candidates/:id/suggest', wrapAsync(async (req) => {
+  try {
+    return await newdev.suggest(req.params.id);
+  } catch (err) {
+    if (err instanceof svc.DiscoveryError) throw err;
+    throw new svc.DiscoveryError(`NetBox read failed: ${err.message}`, 502);
+  }
+}));
+router.post('/newdevices/candidates/:id/approve', wrapAsync(async (req) => {
+  try {
+    return await newdev.approve(req.params.id, req.body || {}, who(req));
+  } catch (err) {
+    if (err instanceof svc.DiscoveryError) throw err;
+    throw new svc.DiscoveryError(`NetBox error: ${err.message}`, 502);
+  }
+}));
+router.get('/newdevices/netbox-options', wrapAsync(async (req) => {
+  try {
+    return await newdev.netboxOptions({ refresh: req.query.refresh === '1' });
+  } catch (err) {
+    throw new svc.DiscoveryError(`NetBox read failed: ${err.message}`, 502);
+  }
+}));
+router.get('/newdevices/sweeps', wrap((req) => newdev.listSweeps(req.query.limit)));
+router.get('/newdevices/sweeps/:id', wrap((req) => newdev.getSweep(req.params.id)));
+router.post('/newdevices/sweeps', wrap((req) => newdev.startSweep({ cidr: req.body?.cidr, siteId: req.body?.siteId }, req.user?.username)));
+router.post('/newdevices/sweeps/:id/cancel', wrap((req) => newdev.cancelSweep(req.params.id)));
+
 router.get('/jobs', wrap((req) => svc.listJobs({ targetId: req.query.targetId, limit: req.query.limit })));
 router.get('/jobs/:id', wrap((req) => {
   const job = svc.getJob(req.params.id, { withResult: true });
@@ -125,7 +162,10 @@ collectorRouter.post('/lease', (req, res) => {
   if (!collectorId) return res.status(400).json({ error: 'collector_id required' });
   const caps = Array.isArray(req.body?.capabilities) ? req.body.capabilities.map(String) : [];
   svc.touchCollector(collectorId, req.body?.version, caps);
-  return res.json({ job_payload: svc.leaseJob(collectorId, caps) });
+  let payload = svc.leaseJob(collectorId, caps);
+  // Phase 5: device jobs first, then a subnet sweep (collector >= 0.5.0 advertises "sweep")
+  if (!payload && caps.includes('sweep')) payload = newdev.leaseSweep(collectorId);
+  return res.json({ job_payload: payload });
 });
 
 collectorRouter.post('/jobs/:id/result', (req, res) => {
@@ -141,6 +181,23 @@ collectorRouter.post('/jobs/:id/result', (req, res) => {
   } catch (err) {
     const status = err instanceof svc.DiscoveryError ? err.status : 500;
     if (status === 500) console.error('[Discovery] result', err);
+    res.status(status).json({ error: err.message });
+  }
+});
+
+collectorRouter.post('/sweeps/:id/result', async (req, res) => {
+  try {
+    const collectorId = String(req.body?.collector_id || '');
+    svc.touchCollector(collectorId);
+    const sweep = await newdev.completeSweep(req.params.id, collectorId, {
+      status: req.body?.status === 'done' ? 'done' : 'failed',
+      data: req.body?.data,
+      error: req.body?.error
+    });
+    res.json({ success: true, status: sweep.status });
+  } catch (err) {
+    const status = err instanceof svc.DiscoveryError ? err.status : 500;
+    if (status === 500) console.error('[Discovery] sweep result', err);
     res.status(status).json({ error: err.message });
   }
 });

@@ -493,7 +493,9 @@ function getStatus() {
     drivers: DRIVERS,
     credentialKinds: CREDENTIAL_KINDS,
     // Phase 1 needs a collector that advertises "facts" (collector >= 0.2.0)
-    inventorySupported: online.some((c) => (c.capabilities || []).includes('facts'))
+    inventorySupported: online.some((c) => (c.capabilities || []).includes('facts')),
+    // Phase 5 subnet sweeps need collector >= 0.5.0
+    sweepSupported: online.some((c) => (c.capabilities || []).includes('sweep'))
   };
 }
 
@@ -513,5 +515,7 @@ module.exports = {
   completeJob,
   touchCollector,
   getStatus,
-  onJobsFinished
+  onJobsFinished,
+  credentialForCollector,
+  collectorsOnline: () => [...collectorSeen.values()].filter((c) => Date.now() - c.lastSeenAt < 60000)
 };

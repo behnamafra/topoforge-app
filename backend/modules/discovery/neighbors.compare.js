@@ -91,9 +91,12 @@ function compareNeighbors({ facts, owners, ifacesByDevice, remote }) {
   let matched = 0;
   const seenKeys = new Set();
   const reportedShared = new Set();
+  const notInNetbox = [];
   for (const nb of facts.neighbors || []) {
     const who = nb.remote_name || nb.remote_mgmt_ip || nb.remote_chassis_id || '?';
     const base = { local: nb.local_if, remote: who, remoteIf: nb.remote_if || null, protocol: nb.protocol };
+    // Phase 5: every neighbour that is not a NetBox device, whatever the state of the ports
+    if (!remoteDevice(nb) && !notInNetbox.some((x) => x.remote === who)) notInNetbox.push({ ...base, mgmtIp: nb.remote_mgmt_ip || null, platform: nb.remote_platform || null });
     const others = perPort.get(lc(nb.local_if));
     if (others.size > 1) {
       if (!reportedShared.has(lc(nb.local_if))) {
@@ -165,7 +168,8 @@ function compareNeighbors({ facts, owners, ifacesByDevice, remote }) {
     conflict: count('conflict'),
     unknown: unresolved.filter((u) => u.code === 'remote_unknown').length,
     items,
-    unresolved
+    unresolved,
+    notInNetbox
   };
 }
 

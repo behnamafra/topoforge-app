@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.0.0 - 2026-12-15
+
+### Added
+- Device Discovery phase 5: "New devices" inbox for devices that are not in NetBox yet: LLDP/CDP
+  neighbours of linked targets (crawl up to a set number of hops), subnet sweeps by the collector
+  (0.5.0: ping, TCP 22/443, SNMP identity; only inside allowed subnets, rate limited) and targets that
+  match no NetBox device. Filters by kind; ignore list.
+- Approving a row creates the NetBox device (site, role, type, platform suggested and editable; new
+  device types can be created), optionally a target inside the allowed subnets and an inventory run.
+  Nothing is created without approval; duplicates by name or serial are refused. Audit:
+  DISCOVERY_DEVICE_CREATE.
+
 ## 7.3.2 - 2026-12-15
 
 ### Fixed

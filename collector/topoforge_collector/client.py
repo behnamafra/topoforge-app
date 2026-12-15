@@ -55,3 +55,12 @@ class BackendClient:
         )
         if r.status_code >= 400:
             raise RuntimeError(f"Backend rejected result for job {job_id}: HTTP {r.status_code} {r.text[:300]}")
+
+    def report_sweep(self, sweep_id: str, ok: bool, data: dict | None = None, error: str = "") -> None:
+        r = self.session.post(
+            f"{self.base}/sweeps/{sweep_id}/result",
+            json={"collector_id": self.collector_id, "status": "done" if ok else "failed", "data": data, "error": error[:2000]},
+            timeout=max(self.timeout, 60),  # the backend checks the addresses against NetBox
+        )
+        if r.status_code >= 400:
+            raise RuntimeError(f"Backend rejected result for sweep {sweep_id}: HTTP {r.status_code} {r.text[:300]}")

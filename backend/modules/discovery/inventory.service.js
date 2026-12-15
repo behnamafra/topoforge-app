@@ -59,7 +59,11 @@ function finishRunIfComplete(runId) {
        WHERE rj.run_id = ? AND j.status IN ('queued', 'running')`
     )
     .get(runId).c;
-  if (open === 0) db.prepare("UPDATE discovery_runs SET status = 'done', finished_at = ? WHERE id = ?").run(now(), runId);
+  if (open === 0) {
+    db.prepare("UPDATE discovery_runs SET status = 'done', finished_at = ? WHERE id = ?").run(now(), runId);
+    // Phase 5: build (and cache) the report now, so neighbours and unknown targets reach the new-devices inbox
+    setImmediate(() => buildReport(runId).catch((err) => console.error('[Discovery] report after run:', err.message)));
+  }
 }
 
 /** Called after every job result: closes runs whose last job just finished. */
@@ -422,6 +426,11 @@ async function buildReport(runId, { refresh = false } = {}) {
   };
   // cache only complete reports of finished runs; partial or NetBox-failed reports are rebuilt on demand
   if (runRow.status !== 'running' && !netboxError) {
+    try {
+      report.newDevices = require('./newdevices.service').ingestReport(items, rows);
+    } catch (err) {
+      console.error('[Discovery] new-devices inbox:', err.message);
+    }
     db.prepare('UPDATE discovery_runs SET report_json = ?, report_at = ? WHERE id = ?').run(JSON.stringify(report), report.generatedAt, runId);
   }
   return report;

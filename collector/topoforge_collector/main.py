@@ -18,9 +18,10 @@ from . import __version__
 from .client import BackendClient, load_token
 from .drivers.base import DriverError
 from .runner import run_job
+from .sweep import run_sweep
 
 log = logging.getLogger("topoforge.collector")
-CAPABILITIES = ["probe", "facts"]
+CAPABILITIES = ["probe", "facts", "sweep"]
 
 
 class Collector:
@@ -32,6 +33,29 @@ class Collector:
         self.busy_lock = threading.Lock()
         self.poll_sec = poll_sec
         self.stop = threading.Event()
+
+    def _execute_sweep(self, payload: dict) -> None:
+        sweep_id = payload["job"]["id"]
+        cidr = payload["sweep"]["cidr"]
+        started = time.monotonic()
+        try:
+            data = run_sweep(payload)
+            self.client.report_sweep(sweep_id, True, data=data)
+            log.info("sweep %s %s: %d of %d answered in %.1fs", sweep_id[:8], cidr, len(data["hosts"]), data["scanned"], time.monotonic() - started)
+        except DriverError as e:
+            log.warning("sweep %s %s failed: %s", sweep_id[:8], cidr, e)
+            self._safe_report_sweep(sweep_id, str(e))
+        except Exception as e:  # noqa: BLE001
+            log.exception("sweep %s %s crashed", sweep_id[:8], cidr)
+            self._safe_report_sweep(sweep_id, f"collector error: {type(e).__name__}: {e}")
+        finally:
+            self.slots.release()
+
+    def _safe_report_sweep(self, sweep_id: str, error: str) -> None:
+        try:
+            self.client.report_sweep(sweep_id, False, error=error)
+        except Exception as e:  # noqa: BLE001
+            log.error("could not report sweep failure %s: %s", sweep_id[:8], e)
 
     def _execute(self, payload: dict) -> None:
         job_id = payload["job"]["id"]
@@ -76,6 +100,9 @@ class Collector:
             if not payload:
                 self.slots.release()
                 self.stop.wait(self.poll_sec)
+                continue
+            if payload["job"].get("kind") == "sweep":
+                self.pool.submit(self._execute_sweep, payload)
                 continue
             host = payload["target"]["mgmt_ip"]
             with self.busy_lock:

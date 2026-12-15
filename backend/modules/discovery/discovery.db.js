@@ -123,6 +123,70 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_discovery_changes_set ON discovery_changes(changeset_id, seq);
 `);
+// Phase 5: devices that are not in NetBox yet (from LLDP/CDP neighbours, subnet sweeps and unlinked targets)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS discovery_candidates (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,            -- sn:SERIAL | ip:A.B.C.D | name:host
+    ip TEXT DEFAULT '',
+    name TEXT DEFAULT '',
+    vendor TEXT DEFAULT '',
+    platform TEXT DEFAULT '',
+    model TEXT DEFAULT '',
+    serial TEXT DEFAULT '',
+    os_version TEXT DEFAULT '',
+    sys_object_id TEXT DEFAULT '',
+    sys_descr TEXT DEFAULT '',
+    caps_json TEXT DEFAULT '[]',
+    category TEXT NOT NULL DEFAULT 'other',
+    source TEXT NOT NULL CHECK (source IN ('neighbor', 'sweep', 'target')),
+    found_via TEXT DEFAULT '',
+    source_target_id TEXT,
+    source_netbox_device_id INTEGER,
+    site_id TEXT,
+    depth INTEGER NOT NULL DEFAULT 1,
+    snmp_credential_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'ignored', 'created', 'failed')),
+    netbox_device_id INTEGER,
+    target_id TEXT,
+    result TEXT DEFAULT '',
+    decided_by TEXT DEFAULT '',
+    decided_at INTEGER,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    seen_count INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE INDEX IF NOT EXISTS idx_discovery_candidates_status ON discovery_candidates(status, last_seen);
+
+  CREATE TABLE IF NOT EXISTS discovery_sweeps (
+    id TEXT PRIMARY KEY,
+    cidr TEXT NOT NULL,
+    site_id TEXT,
+    candidate_id TEXT,                   -- set when the sweep is a one-address probe of a candidate
+    status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+    requested_by TEXT DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    lease_owner TEXT DEFAULT '',
+    lease_until INTEGER,
+    error TEXT DEFAULT '',
+    scanned INTEGER NOT NULL DEFAULT 0,
+    alive INTEGER NOT NULL DEFAULT 0,
+    snmp INTEGER NOT NULL DEFAULT 0,
+    added INTEGER NOT NULL DEFAULT 0,
+    result_json TEXT,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_discovery_sweeps_status ON discovery_sweeps(status, created_at);
+`);
+try {
+  db.exec('ALTER TABLE discovery_targets ADD COLUMN crawl_depth INTEGER NOT NULL DEFAULT 0');
+} catch (err) {
+  if (!/duplicate column/i.test(err.message)) throw err;
+}
+db.prepare("UPDATE discovery_sweeps SET status = 'queued', lease_owner = '', lease_until = NULL WHERE status = 'running'").run();
+
 // a crash or restart during apply leaves 'applying': nothing is running any more
 db.prepare("UPDATE discovery_changesets SET status = 'partial' WHERE status = 'applying'").run();
 

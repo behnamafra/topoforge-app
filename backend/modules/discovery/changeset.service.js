@@ -619,4 +619,4 @@ async function applyChangeset(id, user = {}) {
   return { ...getChangeset(id), stoppedBy, heldBack };
 }
 
-module.exports = { getPolicies, updatePolicies, createChangeset, getChangeset, listChangesets, decide, discard, applyChangeset, applyOne, Stale, Blocked };
+module.exports = { getPolicies, updatePolicies, createChangeset, getChangeset, listChangesets, decide, discard, applyChangeset, applyOne, Stale, Blocked, createDevice, ensureDeviceType };
