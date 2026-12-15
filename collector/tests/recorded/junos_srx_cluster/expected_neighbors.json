@@ -1,0 +1,24 @@
+[
+ {
+  "protocol": "lldp",
+  "local_if": "ge-0/0/2",
+  "remote_name": "FW-DC-01",
+  "remote_if": "port3",
+  "remote_chassis_id": "00:09:0F:09:00:01"
+ },
+ {
+  "protocol": "lldp",
+  "local_if": "ge-0/0/1",
+  "remote_name": "DIST-B1-01",
+  "remote_if": "GigabitEthernet2/0/1",
+  "remote_port_desc": "GigabitEthernet2/0/1",
+  "remote_chassis_id": "00:1E:F7:AA:BB:00"
+ },
+ {
+  "protocol": "lldp",
+  "local_if": "ge-7/0/1",
+  "remote_name": "DIST-B1-01",
+  "remote_if": "GigabitEthernet2/0/2",
+  "remote_chassis_id": "00:1E:F7:AA:BB:00"
+ }
+]

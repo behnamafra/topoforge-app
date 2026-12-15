@@ -75,10 +75,20 @@ class Vlan(_Strict):
 
 
 class Neighbor(_Strict):
+    """A directly connected device seen with LLDP or CDP (Phase 4).
+
+    remote_name is the system name without domain; remote_if is canonicalized for the remote
+    platform when it can be guessed (falls back to IOS rules). When LLDP sends a MAC address as
+    port id, remote_if comes from the port description if that looks like an interface name.
+    """
+
     protocol: Literal["lldp", "cdp"]
     local_if: str
     remote_name: Optional[str] = None
     remote_if: Optional[str] = None
+    remote_port_desc: Optional[str] = None
+    remote_chassis_id: Optional[str] = None
+    remote_serial: Optional[str] = None
     remote_mgmt_ip: Optional[str] = None
     remote_platform: Optional[str] = None
     remote_caps: list[str] = Field(default_factory=list)

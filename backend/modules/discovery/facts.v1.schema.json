@@ -353,6 +353,7 @@
     },
     "Neighbor": {
       "additionalProperties": false,
+      "description": "A directly connected device seen with LLDP or CDP (Phase 4).\n\nremote_name is the system name without domain; remote_if is canonicalized for the remote\nplatform when it can be guessed (falls back to IOS rules). When LLDP sends a MAC address as\nport id, remote_if comes from the port description if that looks like an interface name.",
       "properties": {
         "local_if": {
           "title": "Local If",
@@ -372,6 +373,18 @@
           },
           "title": "Remote Caps",
           "type": "array"
+        },
+        "remote_chassis_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remote Chassis Id"
         },
         "remote_if": {
           "anyOf": [
@@ -420,6 +433,30 @@
           ],
           "default": null,
           "title": "Remote Platform"
+        },
+        "remote_port_desc": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remote Port Desc"
+        },
+        "remote_serial": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remote Serial"
         }
       },
       "required": [

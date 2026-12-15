@@ -528,7 +528,7 @@ export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast })
             </div>
             <div>
               <h2 className="text-sm font-bold text-white tracking-wide">Device Discovery</h2>
-              <p className="text-[11px] text-neutral-400">Credentials, targets, inventory and NetBox changes · Phase 2</p>
+              <p className="text-[11px] text-neutral-400">Credentials, targets, inventory and NetBox changes · Phase 4</p>
             </div>
           </div>
           <div className="flex items-center gap-3">

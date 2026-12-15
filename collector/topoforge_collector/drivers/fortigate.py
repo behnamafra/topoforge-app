@@ -9,7 +9,7 @@ import requests
 import urllib3
 
 from ..normalize.schema import DeviceFacts
-from ..parsers import fortios, iface_fortios
+from ..parsers import fortios, iface_fortios, nbr_fortios
 from .base import Driver, DriverError, ProbeResult
 
 
@@ -73,5 +73,12 @@ class FortiGateDriver(Driver):
             warnings += if_w
         except DriverError as e:
             warnings.append(f"interfaces: {e}")
+        neighbors = []
+        try:  # Phase 4, best effort: FortiOS 7.x only, and only where LLDP reception is on
+            neighbors = nbr_fortios.build_neighbors(self._get(nbr_fortios.PATH))
+        except DriverError:
+            pass
+        except Exception as e:  # noqa: BLE001
+            warnings.append(f"neighbour parser failed: {type(e).__name__}: {e}")
         return ProbeResult(device=device, transport="api", driver=self.name, warnings=warnings + parse_warnings,
-                           interfaces=interfaces, vlans=vlans)
+                           interfaces=interfaces, vlans=vlans, neighbors=neighbors)

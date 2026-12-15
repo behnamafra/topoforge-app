@@ -1,0 +1,55 @@
+------------------------------------------------
+Local Intf: Gi1/0/1
+Chassis id: 0009.0f09.0001
+Port id: port1
+Port Description: port1
+System Name: FW-DC-01
+
+System Description: 
+FortiGate-1000F v7.2.8,build1639,240313 (GA.M)
+
+Time remaining: 98 seconds
+System Capabilities: B,R
+Enabled Capabilities: R
+Management Addresses:
+    IP: 10.0.0.1
+Auto Negotiation - not supported
+Physical media capabilities - not advertised
+Media Attachment Unit type - not advertised
+Vlan ID: - not advertised
+
+------------------------------------------------
+Local Intf: Gi1/0/49
+Chassis id: 00de.fb11.2201
+Port id: Ethernet1/1
+Port Description: UPLINK-DIST-B1
+System Name: N9K-CORE-01
+
+System Description: 
+Cisco Nexus Operating System (NX-OS) Software 9.3(10)
+TAC support: http://www.cisco.com/tac
+
+Time remaining: 101 seconds
+System Capabilities: B,R
+Enabled Capabilities: B,R
+Management Addresses:
+    IP: 10.255.0.13
+
+------------------------------------------------
+Local Intf: Gi1/0/48
+Chassis id: 7069.5a11.2233
+Port id: 7069.5a11.2233
+Port Description: Gi0
+System Name: AP-LOBBY-01.corp.local
+
+System Description: 
+Cisco AP Software, ap3g2-k9w8 Version: 15.3(3)JF15
+
+Time remaining: 110 seconds
+System Capabilities: B
+Enabled Capabilities: B
+Management Addresses:
+    IP: 10.10.20.31
+
+Total entries displayed: 3
+

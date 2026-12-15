@@ -14,6 +14,7 @@
  */
 
 const { compareInterfaces } = require('./interfaces.compare');
+const { compareNeighbors } = require('./neighbors.compare');
 
 const OS_VERSION_FIELDS = ['os_version', 'software_version', 'sw_version', 'firmware_version', 'version'];
 const PLATFORM_TOKENS = { ios: ['ios', 'iosxe'], nxos: ['nxos'], junos: ['junos'], fortios: ['fortios', 'fortigate'] };
@@ -197,6 +198,17 @@ function compareDevice({ target, job, facts, nb, index, netboxError = null }) {
     const waiting = ifc.skipped.filter((x) => x.code !== 'ip_conflict');
     if (waiting.length) add('interfaces_waiting', 'info', 'interfaces', null, null, `${waiting.length} interface(s) wait for their stack member / FEX to exist in NetBox`);
     if (ifc.notSeen) add('interfaces_not_seen', 'info', 'interfaces', null, `${ifc.notSeen}`, `${ifc.notSeen} NetBox interface(s) were not seen on the device (not deleted)`);
+
+    // --- Phase 4: LLDP/CDP neighbours vs NetBox cables
+    if ((facts.neighbors || []).length && index.remote) {
+      const nbr = compareNeighbors({ facts, owners, ifacesByDevice: index.ifacesByDevice, remote: index.remote });
+      row.neighbors = nbr;
+      if (nbr.create || nbr.replace) add('cables_diff', 'drift', 'cables', `${nbr.seen} neighbour(s)`, null, `${nbr.create} cable(s) to create, ${nbr.replace} to replace`);
+      if (nbr.conflict) add('cable_conflict', 'conflict', 'cables', null, null, nbr.items.find((i) => i.kind === 'conflict').reason + (nbr.conflict > 1 ? ` (+${nbr.conflict - 1} more)` : ''));
+      if (nbr.unknown) add('neighbors_unknown', 'info', 'cables', null, null, `${nbr.unknown} neighbour(s) are not NetBox devices: ${nbr.unresolved.filter((u) => u.code === 'remote_unknown').slice(0, 3).map((u) => u.remote).join(', ')}${nbr.unknown > 3 ? ' …' : ''}`);
+      const waiting = nbr.unresolved.length - nbr.unknown;
+      if (waiting) add('neighbors_unresolved', 'info', 'cables', null, null, `${waiting} neighbour(s) could not be matched to NetBox interfaces`);
+    }
   }
 
   const sev = new Set(issues.map((i) => i.severity));

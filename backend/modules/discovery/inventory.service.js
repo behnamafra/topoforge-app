@@ -249,6 +249,72 @@ async function fetchInterfaceIndex(index, items) {
   }
 }
 
+/**
+ * Phase 4 reads: the NetBox devices LLDP/CDP neighbours point at (by name, serial or management IP),
+ * their VC members, and the interfaces of all of them (with cable / link peer fields).
+ */
+async function fetchNeighborIndex(index, items) {
+  const remote = { byName: new Map(), bySerial: new Map(), byIp: new Map(), vcMembers: new Map(index.vcMembers || []) };
+  index.remote = remote;
+  const withNb = items.filter((i) => i.facts && (i.facts.neighbors || []).length && i.target.netboxDeviceId);
+  if (!withNb.length || !index.ifacesByDevice) return;
+  const names = new Set();
+  const serials = new Set();
+  const ips = new Set();
+  for (const i of withNb) {
+    for (const n of i.facts.neighbors) {
+      if (n.remote_name) names.add(String(n.remote_name).split('.')[0]);
+      if (n.remote_serial) serials.add(String(n.remote_serial).toUpperCase());
+      if (n.remote_mgmt_ip) ips.add(n.remote_mgmt_ip);
+    }
+  }
+  const found = new Map();
+  for (const part of chunks([...names], NETBOX_BATCH)) {
+    for (const d of await netboxFetchAll(`/dcim/devices/?${qs('name__ie', part)}`)) found.set(d.id, d);
+  }
+  for (const part of chunks([...serials], NETBOX_BATCH)) {
+    for (const d of await netboxFetchAll(`/dcim/devices/?${qs('serial', part)}`)) found.set(d.id, d);
+  }
+  const ipOwner = new Map();
+  for (const part of chunks([...ips], NETBOX_BATCH)) {
+    for (const a of await netboxFetchAll(`/ipam/ip-addresses/?${qs('address', part)}`)) {
+      const devId = a.assigned_object?.device?.id;
+      if (devId) ipOwner.set(String(a.address).split('/')[0], devId);
+    }
+  }
+  const missingIds = [...new Set(ipOwner.values())].filter((id) => !found.has(id));
+  for (const part of chunks(missingIds, NETBOX_BATCH)) {
+    for (const d of await netboxFetchAll(`/dcim/devices/?${qs('id', part)}`)) found.set(d.id, d);
+  }
+  const vcIds = [...new Set([...found.values()].map((d) => d.virtual_chassis?.id).filter((id) => id && !remote.vcMembers.has(id)))];
+  for (const part of chunks(vcIds, NETBOX_BATCH)) {
+    for (const d of await netboxFetchAll(`/dcim/devices/?${qs('virtual_chassis_id', part)}`)) {
+      remote.vcMembers.set(d.virtual_chassis.id, [...(remote.vcMembers.get(d.virtual_chassis.id) || []), d]);
+    }
+  }
+  const add = (map, key, d) => {
+    if (!key) return;
+    const list = map.get(key) || [];
+    if (!list.some((x) => x.id === d.id)) list.push(d);
+    map.set(key, list);
+  };
+  for (const d of found.values()) {
+    add(remote.byName, String(d.name || '').toLowerCase().split('.')[0], d);
+    add(remote.bySerial, String(d.serial || '').trim().toUpperCase(), d);
+  }
+  for (const [ip, id] of ipOwner) if (found.has(id)) remote.byIp.set(ip, found.get(id));
+  const ifaceIds = new Set([...found.keys()]);
+  for (const list of remote.vcMembers.values()) for (const d of list) ifaceIds.add(d.id);
+  const todo = [...ifaceIds].filter((id) => !index.ifacesByDevice.has(id));
+  for (const part of chunks(todo, 20)) {
+    for (const n of await netboxFetchAll(`/dcim/interfaces/?${qs('device_id', part)}`)) {
+      const id = n.device?.id;
+      if (!index.ifacesByDevice.has(id)) index.ifacesByDevice.set(id, []);
+      index.ifacesByDevice.get(id).push(n);
+    }
+  }
+}
+
 // ------------------------------------------------------------------ report
 function runJobs(runId) {
   return db
@@ -295,6 +361,7 @@ async function buildReport(runId, { refresh = false } = {}) {
     try {
       index = await fetchNetboxIndex(ids, serials);
       await fetchInterfaceIndex(index, items);
+      await fetchNeighborIndex(index, items);
     } catch (err) {
       netboxError = `NetBox read failed: ${err.message}`;
     }

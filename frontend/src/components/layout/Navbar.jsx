@@ -26,7 +26,8 @@ import {
   History,
   Radar,
   ShieldCheck,
-  BellRing
+  BellRing,
+  Map as MapIcon
 } from 'lucide-react';
 import pkg from '../../../package.json';
 
@@ -51,6 +52,7 @@ export default function Navbar({
   onCopyDeepLink,
   onOpenQuickSearch,
   onOpenMultiSiteOverview,
+  onOpenGlobalMap,
   onExportPng,
   onExportSvg,
   onExportJson,
@@ -227,6 +229,16 @@ export default function Navbar({
         >
           <Globe2 className="w-3.5 h-3.5 text-cyan-400" />
           <span className="hidden md:inline">Overview</span>
+        </button>
+
+        {/* Network Map: all sites with all devices */}
+        <button
+          onClick={onOpenGlobalMap}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#1e1e1e] hover:bg-cyan-500/15 border border-neutral-800 hover:border-cyan-500/45 rounded-lg text-xs font-medium text-cyan-300 hover:text-white transition-colors shrink-0"
+          title="Network Map: every site with all of its devices and the links between sites"
+        >
+          <MapIcon className="w-3.5 h-3.5 text-cyan-400" />
+          <span className="hidden md:inline">Network Map</span>
         </button>
       </div>
 

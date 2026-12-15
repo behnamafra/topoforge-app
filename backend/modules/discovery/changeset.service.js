@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const { db } = require('./discovery.db');
 const svc = require('./discovery.service');
 const inventory = require('./inventory.service');
-const { planChanges, normalizePolicies, KINDS, POLICY_KEYS } = require('./changeset.plan');
+const { planChanges, normalizePolicies, KINDS, POLICY_KEYS, NEVER_AUTO } = require('./changeset.plan');
 const { nbView } = require('./interfaces.compare');
 const { netboxRequest, netboxFetchAll, clearNetboxMetadataCache } = require('../../services/netbox.service');
 const { getSetting, setSetting } = require('../../services/settings.service');
@@ -48,6 +48,7 @@ function updatePolicies(body = {}) {
     for (const [k, v] of Object.entries(body.policies)) {
       if (!POLICY_KEYS.includes(k)) throw new DiscoveryError(`Unknown policy "${k}"`);
       if (!['auto', 'approve', 'ignore'].includes(v)) throw new DiscoveryError(`Policy "${k}" must be auto, approve or ignore`);
+      if (v === 'auto' && NEVER_AUTO.has(k)) throw new DiscoveryError(`Policy "${k}" deletes cables and cannot be automatic`);
     }
     setSetting('discovery_policies', JSON.stringify(normalizePolicies({ ...getPolicies().policies, ...body.policies })));
   }
@@ -404,11 +405,68 @@ async function applyPhase3(c, cur, next, ctx) {
 }
 
 /** Returns a short result text. Throws Stale (someone changed NetBox) or Blocked (needs a person). */
+// ------------------------------------------------------------------ Phase 4: cables
+const cableIdOf = (n) => (n?.cable ? Number(n.cable.id ?? n.cable) : null);
+const peerIdsOf = (n) => (Array.isArray(n?.link_peers) ? n.link_peers.map((p) => Number(p.id)) : []);
+
+async function applyPhase4(c, cur, next) {
+  const [ia, ib] = await Promise.all([nbGet(`/dcim/interfaces/${next.a.ifaceId}/`), nbGet(`/dcim/interfaces/${next.b.ifaceId}/`)]);
+  const ca = cableIdOf(ia);
+  const cb = cableIdOf(ib);
+  // somebody may have cabled them meanwhile
+  if (ca && ca === cb) return `already connected (cable #${ca})`;
+  if (ca && peerIdsOf(ia).includes(ib.id)) return `already connected (cable #${ca})`;
+  const body = {
+    a_terminations: [{ object_type: 'dcim.interface', object_id: ia.id }],
+    b_terminations: [{ object_type: 'dcim.interface', object_id: ib.id }],
+    status: 'connected',
+    description: `TopoForge discovery (${String(next.protocol || 'lldp').toUpperCase()})`
+  };
+  const name = (n, side) => `${side.deviceName}:${n.name}`;
+
+  if (c.kind === 'cable.create') {
+    if (ca || cb) {
+      throw new Stale(`${ca ? name(ia, next.a) : name(ib, next.b)} got a cable meanwhile (#${ca || cb}); run the inventory again`);
+    }
+    const created = await nbWrite('/dcim/cables/', 'POST', body);
+    return `cable #${created.id}: ${name(ia, next.a)} ↔ ${name(ib, next.b)}`;
+  }
+
+  if (c.kind === 'cable.replace') {
+    // exactly the cables seen in the report, and nothing else, may be deleted
+    const expected = new Set((next.deleteCableIds || []).map(Number));
+    const present = [...new Set([ca, cb].filter(Boolean))];
+    if (present.some((id) => !expected.has(id)) || [...expected].some((id) => !present.includes(id))) {
+      throw new Stale(`cables on these ports changed since the report (now ${present.map((id) => `#${id}`).join(', ') || 'none'}); run the inventory again`);
+    }
+    for (const id of present) {
+      const cable = await nbGet(`/dcim/cables/${id}/`);
+      const types = [...(cable.a_terminations || []), ...(cable.b_terminations || [])].map((t) => t.object_type);
+      if (types.some((t) => t !== 'dcim.interface')) throw new Blocked(`cable #${id} is no longer a direct interface cable; not deleted`);
+    }
+    const removed = [];
+    for (const id of present) {
+      await nbWrite(`/dcim/cables/${id}/`, 'DELETE');
+      const old = (cur || []).find((x) => Number(x.id) === id);
+      removed.push(old ? `#${id} (${old.from} ↔ ${old.to})` : `#${id}`);
+    }
+    try {
+      const created = await nbWrite('/dcim/cables/', 'POST', body);
+      return `removed ${removed.join(', ')}; cable #${created.id}: ${name(ia, next.a)} ↔ ${name(ib, next.b)}`;
+    } catch (err) {
+      err.message = `removed ${removed.join(', ')} but creating the new cable failed: ${err.message}`;
+      throw err;
+    }
+  }
+  throw new Blocked(`Unknown change kind ${c.kind}`);
+}
+
 async function applyOne(c, ctx = new Map()) {
   const cur = P(c.current_json);
   const next = P(c.proposed_json);
   const notes = [];
   if (/^(vlangroup|vlan|iface|ip)\./.test(c.kind)) return applyPhase3(c, cur, next, ctx);
+  if (/^cable\./.test(c.kind)) return applyPhase4(c, cur, next);
 
   if (c.kind === 'target.link') {
     const t = db.prepare('SELECT * FROM discovery_targets WHERE id = ?').get(c.target_id);

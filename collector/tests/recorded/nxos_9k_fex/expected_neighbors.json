@@ -1,0 +1,43 @@
+[
+ {
+  "protocol": "cdp",
+  "local_if": "Ethernet1/1",
+  "remote_name": "DIST-B1-01",
+  "remote_if": "GigabitEthernet1/0/49",
+  "remote_port_desc": "UPLINK-CORE-A",
+  "remote_chassis_id": "00:1E:F7:AA:BB:00",
+  "remote_mgmt_ip": "10.10.99.2",
+  "remote_platform": "cisco WS-C3750E-48PD-S",
+  "remote_caps": [
+   "router",
+   "switch",
+   "IGMP_cnd_filtering"
+  ]
+ },
+ {
+  "protocol": "cdp",
+  "local_if": "mgmt0",
+  "remote_name": "OOB-SW-01",
+  "remote_if": "GigabitEthernet1/0/13",
+  "remote_mgmt_ip": "10.255.0.1",
+  "remote_platform": "cisco WS-C2960X-48TS-L",
+  "remote_caps": [
+   "switch",
+   "IGMP_cnd_filtering"
+  ]
+ },
+ {
+  "protocol": "lldp",
+  "local_if": "Ethernet1/49",
+  "remote_name": "N9K-CORE-02",
+  "remote_if": "Ethernet1/49",
+  "remote_port_desc": "VPC-PEER",
+  "remote_chassis_id": "00:DE:FB:11:33:01",
+  "remote_mgmt_ip": "10.255.0.14",
+  "remote_platform": "Cisco Nexus Operating System (NX-OS) Software 9.3(10)",
+  "remote_caps": [
+   "B",
+   "R"
+  ]
+ }
+]

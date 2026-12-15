@@ -40,6 +40,7 @@ import UsersModal from './components/modals/UsersModal';
 import QuickSearchModal from './components/modals/QuickSearchModal';
 import SiteModals from './components/modals/SiteModals';
 import MultiSiteOverviewModal from './components/modals/MultiSiteOverviewModal';
+import GlobalMapModal from './components/modals/GlobalMapModal';
 
 const LAYER_VISIBILITY_STORAGE_KEY = 'topoforge_layer_visibility';
 const DEFAULT_LAYER_VISIBILITY = {
@@ -216,6 +217,7 @@ export default function App() {
   const [showUsersModal, setShowUsersModal] = useState(false);
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [showMultiSiteOverview, setShowMultiSiteOverview] = useState(false);
+  const [showGlobalMap, setShowGlobalMap] = useState(false);
 
   const canvasWrapperRef = useRef(null);
   const panStartRef = useRef({ x: 0, y: 0 });
@@ -268,6 +270,7 @@ export default function App() {
     setShowNetboxModal(false);
     setShowQuickSearch(false);
     setShowMultiSiteOverview(false);
+    setShowGlobalMap(false);
     setZabbixModalOpen(false);
     setAuditLogOpen(false);
     setWebSshSettingsOpen(false);
@@ -1642,6 +1645,7 @@ export default function App() {
         showUsersModal ||
         showQuickSearch ||
         showMultiSiteOverview ||
+        showGlobalMap ||
         zabbixModalOpen ||
         auditLogOpen ||
         isSshModalOpen ||
@@ -1733,6 +1737,7 @@ export default function App() {
     showUsersModal,
     showQuickSearch,
     showMultiSiteOverview,
+    showGlobalMap,
     zabbixModalOpen,
     auditLogOpen,
     sshSessions.length,
@@ -1866,6 +1871,7 @@ export default function App() {
         onCopyDeepLink={handleCopyDeepLink}
         onOpenQuickSearch={() => setShowQuickSearch(true)}
         onOpenMultiSiteOverview={() => setShowMultiSiteOverview(true)}
+        onOpenGlobalMap={() => setShowGlobalMap(true)}
         onExportPng={handleExportPng}
         onExportSvg={handleExportSvg}
         onExportJson={handleExportJson}
@@ -2063,6 +2069,30 @@ export default function App() {
       )}
 
       {/* Modals */}
+      <GlobalMapModal
+        isOpen={showGlobalMap}
+        sites={sites}
+        nodes={nodes}
+        links={links}
+        zones={zones}
+        pingStatuses={pingStatuses}
+        zabbixStatuses={zabbixData?.statuses || {}}
+        isAdmin={isAdmin}
+        showToast={showToast}
+        onJumpToDevice={(siteId, nodeId) => {
+          setActiveSiteId(siteId);
+          clearAllSelections();
+          const targetNode = nodes.find((n) => n.id === nodeId);
+          if (targetNode) {
+            const pos = localNodePositions[targetNode.id] || { x: targetNode.x, y: targetNode.y };
+            focusOnPoint(pos.x + NODE_CENTER_OFFSET, pos.y + NODE_CENTER_OFFSET, 1.1, siteId);
+            setSelectedNodeIds([targetNode.id]);
+            setHighlightedNodeId(targetNode.id);
+            setTimeout(() => setHighlightedNodeId(null), 2600);
+          }
+        }}
+        onClose={() => setShowGlobalMap(false)}
+      />
       <MultiSiteOverviewModal
         isOpen={showMultiSiteOverview}
         sites={sites}

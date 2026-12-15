@@ -1,0 +1,136 @@
+{primary:node0}
+{
+ "multi-routing-engine-results": [
+  {
+   "multi-routing-engine-item": [
+    {
+     "re-name": [
+      {
+       "data": "node0"
+      }
+     ],
+     "lldp-neighbors-information": [
+      {
+       "lldp-neighbor-information": [
+        {
+         "lldp-local-port-id": [
+          {
+           "data": "ge-0/0/2"
+          }
+         ],
+         "lldp-local-parent-interface-name": [
+          {
+           "data": "-"
+          }
+         ],
+         "lldp-remote-chassis-id-subtype": [
+          {
+           "data": "Mac address"
+          }
+         ],
+         "lldp-remote-chassis-id": [
+          {
+           "data": "00:09:0f:09:00:01"
+          }
+         ],
+         "lldp-remote-port-id-subtype": [
+          {
+           "data": "Interface name"
+          }
+         ],
+         "lldp-remote-port-id": [
+          {
+           "data": "port3"
+          }
+         ],
+         "lldp-remote-system-name": [
+          {
+           "data": "FW-DC-01"
+          }
+         ]
+        },
+        {
+         "lldp-local-port-id": [
+          {
+           "data": "ge-0/0/1.0"
+          }
+         ],
+         "lldp-local-parent-interface-name": [
+          {
+           "data": "reth0"
+          }
+         ],
+         "lldp-remote-chassis-id-subtype": [
+          {
+           "data": "Mac address"
+          }
+         ],
+         "lldp-remote-chassis-id": [
+          {
+           "data": "00:1e:f7:aa:bb:00"
+          }
+         ],
+         "lldp-remote-port-id-subtype": [
+          {
+           "data": "Locally assigned"
+          }
+         ],
+         "lldp-remote-port-id": [
+          {
+           "data": "10149"
+          }
+         ],
+         "lldp-remote-port-description": [
+          {
+           "data": "GigabitEthernet2/0/1"
+          }
+         ],
+         "lldp-remote-system-name": [
+          {
+           "data": "DIST-B1-01"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "re-name": [
+      {
+       "data": "node1"
+      }
+     ],
+     "lldp-neighbors-information": [
+      {
+       "lldp-neighbor-information": [
+        {
+         "lldp-local-port-id": [
+          {
+           "data": "ge-7/0/1"
+          }
+         ],
+         "lldp-remote-chassis-id": [
+          {
+           "data": "00:1e:f7:aa:bb:00"
+          }
+         ],
+         "lldp-remote-port-id": [
+          {
+           "data": "Gi2/0/2"
+          }
+         ],
+         "lldp-remote-system-name": [
+          {
+           "data": "DIST-B1-01"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

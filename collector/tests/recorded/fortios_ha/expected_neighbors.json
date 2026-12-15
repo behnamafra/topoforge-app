@@ -1,0 +1,22 @@
+[
+ {
+  "protocol": "lldp",
+  "local_if": "port1",
+  "remote_name": "DIST-B1-01",
+  "remote_if": "GigabitEthernet1/0/1",
+  "remote_port_desc": "GigabitEthernet1/0/1",
+  "remote_chassis_id": "00:1E:F7:AA:BB:00",
+  "remote_mgmt_ip": "10.10.99.2",
+  "remote_platform": "Cisco IOS Software, C3750E Software, Version 15.0(2)SE11",
+  "remote_caps": [
+   "bridge",
+   "router"
+  ]
+ },
+ {
+  "protocol": "lldp",
+  "local_if": "port9",
+  "remote_if": "TenGigabitEthernet1/1/4",
+  "remote_chassis_id": "58:8D:09:00:00:09"
+ }
+]

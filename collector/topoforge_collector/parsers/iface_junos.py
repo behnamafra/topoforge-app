@@ -10,6 +10,7 @@ Only physical ports, ae bundles and logical units that carry an address are repo
 from __future__ import annotations
 
 import json
+import re
 
 from ..normalize.schema import Interface, Vlan
 from .iface_common import new_iface
@@ -23,9 +24,10 @@ _SKIP = ("bme", "cbp", "dsc", "esi", "fti", "gre", "ipip", "jsrv", "lsi", "mtun"
 
 def load(text: str):
     t = (text or "").strip()
-    i = t.find("{")
+    # skip banners like "{primary:node0}" that cluster members print before the JSON
+    m = re.search(r'\{\s*"', t)
     try:
-        return json.loads(t[i:]) if i >= 0 else {}
+        return json.loads(t[m.start():]) if m else {}
     except ValueError:
         return {}
 

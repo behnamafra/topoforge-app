@@ -17,8 +17,12 @@ const POLICY_LABELS = {
   iface_attrs: 'Interface enabled / MTU',
   iface_lag: 'LAG membership',
   iface_vlan: 'Access / trunk VLANs',
-  ip: 'IP addresses'
+  ip: 'IP addresses',
+  cable_create: 'New cables (LLDP/CDP)',
+  cable_replace: 'Replace cables (deletes the old one)'
 };
+// deleting cables is never automatic (server enforces it too)
+const NEVER_AUTO = new Set(['cable_replace']);
 const STATUS_CLS = {
   pending: 'bg-neutral-700/40 border-neutral-600 text-neutral-300',
   approved: 'bg-sky-500/15 border-sky-500/40 text-sky-300',
@@ -73,6 +77,9 @@ function proposedText(c) {
     case 'ip.move':
     case 'ip.update':
       return `${p.address} on ${p.interface}`;
+    case 'cable.create':
+    case 'cable.replace':
+      return `${p.a.deviceName}:${p.a.ifaceName} ↔ ${p.b.deviceName}:${p.b.ifaceName} (${String(p.protocol || '').toUpperCase()})`;
     default:
       return typeof p === 'object' ? JSON.stringify(p) : String(p);
   }
@@ -123,7 +130,7 @@ function PolicyPanel({ onToast }) {
               <label key={k} className="flex items-center justify-between gap-2 text-xs text-neutral-300">
                 {label}
                 <select className={inputCls} value={data.policies[k]} disabled={busy} onChange={(e) => save({ policies: { [k]: e.target.value } })}>
-                  <option value="auto">Automatic</option>
+                  {!NEVER_AUTO.has(k) && <option value="auto">Automatic</option>}
                   <option value="approve">Needs approval</option>
                   <option value="ignore">Ignore</option>
                 </select>
@@ -131,7 +138,7 @@ function PolicyPanel({ onToast }) {
             ))}
           </div>
           <p className="text-[10px] text-neutral-500">
-            Automatic changes are pre-approved but still written only when you press Apply. Hostname, platform and serial conflicts are never changed. Nothing is ever deleted.
+            Automatic changes are pre-approved but still written only when you press Apply. Hostname, platform and serial conflicts are never changed. The only deletion is an approved cable replacement; patch-panel cabling is never touched.
           </p>
         </div>
       )}
@@ -321,6 +328,12 @@ export default function ChangesTab({ onToast, focusId }) {
                       <td className="py-2 pr-2 font-mono text-neutral-400">
                         {c.kind.startsWith('vc.') || c.kind.endsWith('.create')
                           ? '–'
+                          : c.kind === 'cable.replace' && Array.isArray(c.current)
+                            ? c.current.map((x) => (
+                                <div key={x.id} className="text-red-300/90">
+                                  delete #{x.id}: {x.from} ↔ {x.to}
+                                </div>
+                              ))
                           : c.current && typeof c.current === 'object'
                             ? Object.entries(c.current).map(([k, v]) => `${k}=${Array.isArray(v) ? `[${v.join(',')}]` : v ?? '–'}`).join(' ')
                             : show(c.current)}

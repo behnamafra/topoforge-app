@@ -126,6 +126,62 @@ function InterfaceDiff({ ifc }) {
   );
 }
 
+function NeighborDiff({ nbr }) {
+  const [all, setAll] = useState(false);
+  const items = nbr.items || [];
+  const shown = all ? items : items.slice(0, 40);
+  const label = { create: 'new cable', replace: 'replace', conflict: 'conflict' };
+  const cls = { create: 'text-amber-300', replace: 'text-orange-300', conflict: 'text-red-300' };
+  const end = (e) => `${e.deviceName}:${e.ifaceName}`;
+  return (
+    <div>
+      <div className="text-neutral-500 mb-1">
+        Neighbours (LLDP/CDP): {nbr.seen} seen · {nbr.matched} cable(s) match · <span className="text-amber-300">{nbr.create} to create</span> ·{' '}
+        <span className="text-orange-300">{nbr.replace} to replace</span>
+        {nbr.conflict ? <span className="text-red-300"> · {nbr.conflict} conflict(s)</span> : ''}
+        {nbr.unknown ? ` · ${nbr.unknown} not in NetBox` : ''}
+      </div>
+      {items.length > 0 && (
+        <table className="w-full">
+          <thead>
+            <tr className="text-neutral-500 text-left">
+              <th className="font-normal pb-1 w-20">Change</th>
+              <th className="font-normal pb-1">This side</th>
+              <th className="font-normal pb-1">Neighbour</th>
+              <th className="font-normal pb-1">NetBox now</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((it) => (
+              <tr key={it.key} className="align-top border-t border-neutral-800">
+                <td className={`py-1 pr-2 ${cls[it.kind]}`}>{label[it.kind] || it.kind}</td>
+                <td className="py-1 pr-2 font-mono text-neutral-200">{end(it.a)}</td>
+                <td className="py-1 pr-2 font-mono text-neutral-200">
+                  {end(it.b)} <span className="text-neutral-500">({String(it.protocol).toUpperCase()})</span>
+                </td>
+                <td className="py-1 font-mono text-neutral-400">
+                  {it.oldCables.length ? it.oldCables.map((c) => <div key={c.id}>#{c.id}: {c.from} → {c.to}{c.direct ? '' : ` (via ${c.via})`}</div>) : 'no cable'}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {items.length > 40 && (
+        <button type="button" className="mt-1 text-[10px] text-violet-300 hover:text-violet-200" onClick={() => setAll(!all)}>
+          {all ? 'Show first 40' : `Show all ${items.length}`}
+        </button>
+      )}
+      {(nbr.unresolved || []).length > 0 && (
+        <div className="mt-1 text-neutral-500">
+          Not matched: {nbr.unresolved.slice(0, 6).map((u) => `${u.local} → ${u.remote}${u.remoteIf ? `:${u.remoteIf}` : ''} (${u.reason})`).join('; ')}
+          {nbr.unresolved.length > 6 ? ` … +${nbr.unresolved.length - 6}` : ''}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RowDetails({ row }) {
   const d = row.device || {};
   const nb = row.netbox;
@@ -178,6 +234,7 @@ function RowDetails({ row }) {
         </div>
       )}
       {row.interfaces && <InterfaceDiff ifc={row.interfaces} />}
+      {row.neighbors && <NeighborDiff nbr={row.neighbors} />}
       {(row.warnings || []).map((w) => (
         <div key={w} className="text-amber-300/90">⚠ {w}</div>
       ))}
@@ -324,7 +381,7 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
       )}
 
       <div className="p-3 rounded-xl bg-[#1e1e22] border border-neutral-800 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] text-neutral-400">Collect model, serial, OS version and stack/HA members from</span>
+        <span className="text-[11px] text-neutral-400">Collect device facts, interfaces and LLDP/CDP neighbours from</span>
         <select className={inputCls} value={scope} onChange={(e) => setScope(e.target.value)}>
           {activeSite && <option value="site">Site “{activeSite.name}”</option>}
           <option value="all">All targets</option>
@@ -372,7 +429,7 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
           </button>
           <button
             type="button"
-            title="Turn the differences of this run into proposed NetBox changes (Phase 2)"
+            title="Turn the differences of this run into proposed NetBox changes"
             disabled={busy || !run || run.status === 'running'}
             onClick={createChangeset}
             className={`${btnCls} bg-violet-600/80 hover:bg-violet-500 text-white`}
@@ -455,6 +512,9 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
                           {r.issues.length > 0 && <div className="text-[10px] text-neutral-500 mt-0.5">{r.issues.length} note(s)</div>}
                           {r.interfaces && r.interfaces.create + r.interfaces.update + r.interfaces.ips > 0 && (
                             <div className="text-[10px] text-amber-300/80">{r.interfaces.create + r.interfaces.update + r.interfaces.ips} interface/IP change(s)</div>
+                          )}
+                          {r.neighbors && r.neighbors.create + r.neighbors.replace > 0 && (
+                            <div className="text-[10px] text-orange-300/80">{r.neighbors.create + r.neighbors.replace} cable change(s)</div>
                           )}
                         </td>
                         <td className="py-2 pr-2"><Cell device={d.model} netbox={nb ? nb.partNumber || nb.model : undefined} differs={differs(r, 'model_mismatch')} /></td>

@@ -563,4 +563,30 @@ router.put('/overview-layout', requireAuth, requireAdmin, (req, res) => {
   res.json({ success: true });
 });
 
+// --- Network Map (all sites with their devices): positions of the site boxes ---
+router.get('/global-map-layout', requireAuth, (req, res) => {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'global_map_layout'").get();
+  try {
+    const parsed = row && row.value ? JSON.parse(row.value) : {};
+    res.json({ positions: parsed && typeof parsed.positions === 'object' ? parsed.positions : {} });
+  } catch {
+    res.json({ positions: {} });
+  }
+});
+
+router.put('/global-map-layout', requireAuth, requireAdmin, (req, res) => {
+  const input = req.body && typeof req.body.positions === 'object' && req.body.positions ? req.body.positions : {};
+  const positions = {};
+  for (const [id, p] of Object.entries(input).slice(0, 2000)) {
+    if (p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))) {
+      positions[String(id).slice(0, 200)] = { x: Math.round(Number(p.x)), y: Math.round(Number(p.y)) };
+    }
+  }
+  db.prepare(`
+    INSERT INTO settings (key, value) VALUES ('global_map_layout', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+  `).run(JSON.stringify({ positions, updatedAt: Date.now() }));
+  res.json({ success: true });
+});
+
 module.exports = router;

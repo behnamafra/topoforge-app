@@ -1,0 +1,38 @@
+{
+ "TABLE_cdp_neighbor_detail_info": {
+  "ROW_cdp_neighbor_detail_info": [
+   {
+    "ifindex": "436207616",
+    "device_id": "DIST-B1-01.corp.local",
+    "sysname": "DIST-B1-01",
+    "v4addr": "10.10.99.2",
+    "platform_id": "cisco WS-C3750E-48PD-S",
+    "capability": [
+     "router",
+     "switch",
+     "IGMP_cnd_filtering"
+    ],
+    "intf_id": "Ethernet1/1",
+    "port_id": "GigabitEthernet1/0/49",
+    "ttl": "151",
+    "version": "Cisco IOS Software, C3750E Software, Version 15.0(2)SE11",
+    "v4mgmtaddr": "10.10.99.2",
+    "duplexmode": "full",
+    "nativevlan": "99"
+   },
+   {
+    "ifindex": "83886080",
+    "device_id": "OOB-SW-01",
+    "v4mgmtaddr": "10.255.0.1",
+    "platform_id": "cisco WS-C2960X-48TS-L",
+    "capability": [
+     "switch",
+     "IGMP_cnd_filtering"
+    ],
+    "intf_id": "mgmt0",
+    "port_id": "GigabitEthernet1/0/13",
+    "ttl": "170"
+   }
+  ]
+ }
+}

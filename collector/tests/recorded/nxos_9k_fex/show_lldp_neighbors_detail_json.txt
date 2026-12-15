@@ -1,0 +1,34 @@
+{
+ "TABLE_nbor_detail": {
+  "ROW_nbor_detail": [
+   {
+    "chassis_type": "Mac Address",
+    "chassis_id": "00de.fb11.3301",
+    "p_type": "Interface Name",
+    "port_id": "Ethernet1/49",
+    "l_port_id": "Eth1/49",
+    "port_desc": "VPC-PEER",
+    "sys_name": "N9K-CORE-02",
+    "sys_desc": "Cisco Nexus Operating System (NX-OS) Software 9.3(10)",
+    "ttl": "112",
+    "system_capability": "B, R",
+    "enabled_capability": "B, R",
+    "mgmt_addr_type": "IPV4",
+    "mgmt_addr": "10.255.0.14",
+    "vlan_id": "1"
+   },
+   {
+    "chassis_type": "Mac Address",
+    "chassis_id": "001e.f7aa.bb00",
+    "p_type": "Interface Name",
+    "port_id": "Gi1/0/49",
+    "l_port_id": "Eth1/1",
+    "port_desc": "UPLINK-CORE-A",
+    "sys_name": "DIST-B1-01.corp.local",
+    "sys_desc": "Cisco IOS Software, C3750E Software (C3750E-UNIVERSALK9-M), Version 15.0(2)SE11",
+    "enabled_capability": "B, R",
+    "mgmt_addr": "10.10.99.2"
+   }
+  ]
+ }
+}

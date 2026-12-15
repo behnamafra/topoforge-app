@@ -1,5 +1,32 @@
 # Changelog
 
+## 7.3.1 - 2026-12-15
+
+### Changed
+- Network Map: sites can be dragged by any empty part of their box (snap 10 px); every box position
+  is stored after a move so the layout is identical after a refresh; zoom/pan remembered per browser;
+  new sites are placed below the saved layout; save status shown; reset asks for confirmation.
+
+### Fixed
+- Network Map: a late server answer could overwrite a move made right after opening the map.
+
+## 7.3.0 - 2026-12-15
+
+### Added
+- Network Map: all sites with all their devices on one page, links inside sites and
+  device-to-device links between sites (remote peers matched to the real device in the other site;
+  unmatched ends drawn to the site box or to an external box). Search, zoom/pan, link details,
+  jump to device, SVG export. Site boxes are draggable; the admin layout is shared
+  (GET/PUT /api/global-map-layout).
+
+## 7.2.0 - 2026-12-15
+
+### Added
+- Device Discovery phase 4: LLDP/CDP neighbours (collector 0.4.0) compared with NetBox cables.
+  New cables and replacements of direct cables are proposed in change sets and need approval;
+  cable replacement can never be automatic. Patch-panel cabling is reported, never changed.
+- Neighbours that are not NetBox devices, unknown ports and shared segments are listed in the report.
+
 ## 7.1.0 - 2026-12-14
 
 ### Added

@@ -160,6 +160,9 @@ def run_facts(job: dict) -> dict:
     primary_ifaces = next((r.interfaces for r in results if r.transport != "snmp" and r.interfaces), [])
     interfaces = merge_interfaces(primary_ifaces, snmp_ifaces)
     vlans = next((r.vlans for r in results if r.vlans), [])
+    # Phase 4: neighbours from the CLI/API driver; SNMP (LLDP/CDP-MIB) only when that found none
+    neighbors = next((r.neighbors for r in results if r.transport != "snmp" and r.neighbors), None) \
+        or next((r.neighbors for r in results if r.neighbors), [])
     facts = Facts(
         kind="facts",
         target=Target(target_id=target["id"], mgmt_ip=host, netbox_device_id=target.get("netbox_device_id")),
@@ -170,6 +173,7 @@ def run_facts(job: dict) -> dict:
         device=device,
         interfaces=interfaces,
         vlans=vlans,
+        neighbors=neighbors,
         warnings=warnings,
     )
     return facts.to_wire()

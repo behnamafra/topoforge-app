@@ -1,0 +1,42 @@
+{
+ "http_method": "GET",
+ "results": [
+  {
+   "mac": "00:1e:f7:aa:bb:01",
+   "chassis_id": "00:1e:f7:aa:bb:00",
+   "port": "port1",
+   "port_id": "Gi1/0/1",
+   "port_description": "GigabitEthernet1/0/1",
+   "system_name": "DIST-B1-01.corp.local",
+   "system_description": "Cisco IOS Software, C3750E Software, Version 15.0(2)SE11",
+   "enabled_capabilities": [
+    "bridge",
+    "router"
+   ],
+   "management_address": [
+    {
+     "address": "10.10.99.2",
+     "type": "ipv4"
+    }
+   ]
+  },
+  {
+   "mac": "58:8d:09:00:00:09",
+   "chassis_id": "58:8d:09:00:00:09",
+   "port": "port9",
+   "port_id": "Te1/1/4",
+   "port_description": "",
+   "system_name": "",
+   "system_description": "",
+   "management_address": []
+  }
+ ],
+ "vdom": "root",
+ "path": "network",
+ "name": "lldp",
+ "action": "neighbors",
+ "status": "success",
+ "serial": "FG1K1FTB00000001",
+ "version": "v7.2.8",
+ "build": 1639
+}

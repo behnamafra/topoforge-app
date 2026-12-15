@@ -46,6 +46,7 @@ class ProbeResult:
     warnings: list[str] = field(default_factory=list)
     interfaces: list = field(default_factory=list)  # Phase 3: list[Interface]
     vlans: list = field(default_factory=list)  # Phase 3: list[Vlan]
+    neighbors: list = field(default_factory=list)  # Phase 4: list[Neighbor]
 
 
 class Driver(ABC):

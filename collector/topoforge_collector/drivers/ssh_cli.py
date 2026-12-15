@@ -11,12 +11,13 @@ from netmiko import ConnectHandler
 from netmiko.exceptions import NetmikoAuthenticationException, NetmikoTimeoutException
 
 from ..normalize.schema import DeviceFacts
-from ..parsers import cisco_ios, cisco_nxos, iface_ios, iface_junos, iface_nxos, junos
+from ..parsers import cisco_ios, cisco_nxos, iface_ios, iface_junos, iface_nxos, junos, nbr_ios, nbr_junos, nbr_nxos
 from ..parsers.common import is_cli_error
 from .base import Driver, DriverError, ProbeResult
 
 PARSERS = {"ios": cisco_ios, "nxos": cisco_nxos, "junos": junos}
 IFACE_PARSERS = {"ios": iface_ios, "nxos": iface_nxos, "junos": iface_junos}  # Phase 3
+NBR_PARSERS = {"ios": nbr_ios, "nxos": nbr_nxos, "junos": nbr_junos}  # Phase 4
 # Commands whose rejection is expected on some models (no stack / no FEX / no cluster)
 OPTIONAL = {"show switch", "show fex", "show chassis cluster status"}
 
@@ -100,10 +101,11 @@ class SshCliDriver(Driver):
         outputs: dict[str, str] = {}
         warnings: list[str] = []
         ifp = IFACE_PARSERS[self.platform]
-        optional = OPTIONAL | set(ifp.OPTIONAL)
+        nbp = NBR_PARSERS[self.platform]
+        optional = OPTIONAL | set(ifp.OPTIONAL) | set(nbp.OPTIONAL)
         try:
             prompt = conn.find_prompt()
-            for cmd in (*parser.COMMANDS, *ifp.COMMANDS):
+            for cmd in (*parser.COMMANDS, *ifp.COMMANDS, *nbp.COMMANDS):
                 full = f"{cmd} | no-more" if self.platform == "junos" else cmd
                 # interface tables of a big stack or Nexus with FEX can take a while
                 budget = max(30, self.timeout * 2) if cmd in parser.COMMANDS else max(120, self.timeout * 4)
@@ -132,5 +134,10 @@ class SshCliDriver(Driver):
             interfaces, vlans, if_warnings = ifp.build_interfaces(outputs)
         except Exception as e:  # noqa: BLE001 - a parser bug must not lose the inventory
             interfaces, vlans, if_warnings = [], [], [f"interface parser failed: {type(e).__name__}: {e}"]
-        return ProbeResult(device=device, transport="ssh", driver=self.name, warnings=warnings + parse_warnings + if_warnings,
-                           interfaces=interfaces, vlans=vlans)
+        try:
+            neighbors, nb_warnings = nbp.build_neighbors(outputs, self.platform)
+        except Exception as e:  # noqa: BLE001
+            neighbors, nb_warnings = [], [f"neighbour parser failed: {type(e).__name__}: {e}"]
+        return ProbeResult(device=device, transport="ssh", driver=self.name,
+                           warnings=warnings + parse_warnings + if_warnings + nb_warnings,
+                           interfaces=interfaces, vlans=vlans, neighbors=neighbors)

@@ -33,7 +33,7 @@ from pysnmp.hlapi.v3arch.asyncio import (
 )
 
 from ..normalize.schema import DeviceFacts
-from ..parsers import entity_mib, iface_snmp
+from ..parsers import entity_mib, iface_snmp, nbr_snmp
 from .base import Driver, DriverError, ProbeResult
 
 WALK_MAX_ROWS = 5000  # per column; a Nexus with many FEX has a few thousand entities
@@ -214,4 +214,10 @@ class SnmpDriver(Driver):
             interfaces = iface_snmp.build_interfaces(self.walk(iface_snmp.ROOTS), data.get("platform"))
         except DriverError as e:
             warnings.append(f"IF-MIB: {e}")
-        return ProbeResult(device=DeviceFacts(**data), transport="snmp", driver=self.name, warnings=warnings, interfaces=interfaces)
+        neighbors = []
+        try:  # Phase 4: LLDP-MIB / CDP-MIB; an agent without them simply returns nothing
+            neighbors = nbr_snmp.build_neighbors(self.walk(nbr_snmp.ROOTS), data.get("platform"))
+        except DriverError as e:
+            warnings.append(f"LLDP/CDP-MIB: {e}")
+        return ProbeResult(device=DeviceFacts(**data), transport="snmp", driver=self.name, warnings=warnings,
+                           interfaces=interfaces, neighbors=neighbors)

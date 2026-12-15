@@ -3,7 +3,9 @@
  *
  * Every change carries what NetBox had when the report was built ("current"), so the apply step
  * can refuse to overwrite something a person changed in the meantime (status "stale").
- * Nothing is ever deleted. Serial conflicts, hostname and platform differences are never changed.
+ * Nothing is deleted, with one exception: cable.replace (Phase 4) removes the old direct cable(s)
+ * of a port, and only after explicit approval (its policy can never be "auto").
+ * Serial conflicts, hostname and platform differences are never changed.
  */
 
 // Apply order follows NetBox dependencies: link first, plain fields, type, then VC, then new devices.
@@ -23,23 +25,32 @@ const KINDS = {
   'ip.create': { order: 90, policy: 'ip', label: 'Create IP address' },
   'ip.assign': { order: 91, policy: 'ip', label: 'Assign IP address' },
   'ip.move': { order: 92, policy: 'ip', label: 'Move IP address' },
-  'ip.update': { order: 93, policy: 'ip', label: 'Change IP prefix length' }
+  'ip.update': { order: 93, policy: 'ip', label: 'Change IP prefix length' },
+  // Phase 4 (interfaces must exist first; replacements free their ports before new cables)
+  'cable.replace': { order: 95, policy: 'cable_replace', label: 'Replace cable' },
+  'cable.create': { order: 96, policy: 'cable_create', label: 'Create cable' }
 };
 
 const POLICY_KEYS = ['os_version', 'serial', 'device_type', 'members', 'fex', 'link',
-  'vlan', 'iface_create', 'iface_description', 'iface_attrs', 'iface_lag', 'iface_vlan', 'ip'];
+  'vlan', 'iface_create', 'iface_description', 'iface_attrs', 'iface_lag', 'iface_vlan', 'ip',
+  'cable_create', 'cable_replace'];
 const POLICY_VALUES = ['auto', 'approve', 'ignore'];
 // Decided 2026-12-14: OS version automatic; serial, model and new members need approval.
 const DEFAULT_POLICIES = {
   os_version: 'auto', serial: 'approve', device_type: 'approve', members: 'approve', fex: 'approve', link: 'approve',
   // Phase 3 (decided 2026-12-14: new interfaces and descriptions need approval; device is the source)
-  vlan: 'approve', iface_create: 'approve', iface_description: 'approve', iface_attrs: 'approve', iface_lag: 'approve', iface_vlan: 'approve', ip: 'approve'
+  vlan: 'approve', iface_create: 'approve', iface_description: 'approve', iface_attrs: 'approve', iface_lag: 'approve', iface_vlan: 'approve', ip: 'approve',
+  // Phase 4 (decided 2026-12-14: new cables and replacements need approval)
+  cable_create: 'approve', cable_replace: 'approve'
 };
+// Deleting a cable is never automatic
+const NEVER_AUTO = new Set(['cable_replace']);
 const MAX_CHANGES = 500;
 
 function normalizePolicies(input = {}) {
   const out = { ...DEFAULT_POLICIES };
   for (const k of POLICY_KEYS) if (POLICY_VALUES.includes(input[k])) out[k] = input[k];
+  for (const k of NEVER_AUTO) if (out[k] === 'auto') out[k] = 'approve';
   return out;
 }
 
@@ -99,6 +110,7 @@ function planChanges(rows, policies, vlanSites = {}) {
   }
 
   const vlanNeeds = new Map(); // siteId -> { site, names: Map(vid -> name) }
+  const cableKeys = new Set(); // both ends of a link report it: one change
 
   for (const row of rows) {
     if (['pending', 'unreachable', 'netbox_error'].includes(row.status)) continue;
@@ -208,6 +220,24 @@ function planChanges(rows, policies, vlanSites = {}) {
       }
       for (const x of ifc.skipped.filter((k) => k.code === 'ip_conflict')) skip(row, 'ip_conflict', `${x.name}: ${x.reason}`);
     }
+
+    // ---- Phase 4: cables from LLDP/CDP
+    const nbr = row.neighbors;
+    if (nbr) {
+      for (const it of nbr.items) {
+        if (cableKeys.has(it.key)) continue;
+        cableKeys.add(it.key);
+        const label = `${it.a.deviceName}:${it.a.ifaceName} ↔ ${it.b.deviceName}:${it.b.ifaceName}`;
+        const shown = { netboxDeviceId: it.a.deviceId, netboxName: it.a.deviceName };
+        if (it.kind === 'create') {
+          push(row, 'cable.create', label, null, { a: it.a, b: it.b, protocol: it.protocol }, shown);
+        } else if (it.kind === 'replace') {
+          push(row, 'cable.replace', label, it.oldCables, { a: it.a, b: it.b, protocol: it.protocol, deleteCableIds: it.oldCables.map((c) => c.id) }, shown);
+        } else if (it.kind === 'conflict') {
+          skip(row, 'cable_conflict', it.reason);
+        }
+      }
+    }
   }
 
   // VLANs per site: one group per site, VLANs the devices define or use that the group lacks
@@ -230,4 +260,4 @@ function planChanges(rows, policies, vlanSites = {}) {
   return { changes: changes.slice(0, MAX_CHANGES), skipped, ignored, truncated };
 }
 
-module.exports = { planChanges, normalizePolicies, masterPosition, KINDS, POLICY_KEYS, POLICY_VALUES, DEFAULT_POLICIES, MAX_CHANGES };
+module.exports = { planChanges, normalizePolicies, masterPosition, KINDS, POLICY_KEYS, POLICY_VALUES, DEFAULT_POLICIES, MAX_CHANGES, NEVER_AUTO };
