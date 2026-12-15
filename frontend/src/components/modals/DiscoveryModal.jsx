@@ -15,7 +15,9 @@ import {
   Save,
   ShieldCheck,
   ClipboardList,
-  GitPullRequestArrow
+  GitPullRequestArrow,
+  Link2,
+  Search
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import InventoryTab from './InventoryTab';
@@ -236,6 +238,86 @@ function CredentialsTab({ credentials, reload, onToast }) {
 }
 
 // ------------------------------------------------------------------ targets
+/** Pick the NetBox device a target belongs to: search by name, serial, IP or ID. */
+function NetboxDevicePicker({ value, onChange, defaultQuery }) {
+  const [label, setLabel] = useState(null);
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // show the name of the linked device
+  useEffect(() => {
+    let alive = true;
+    if (!value) { setLabel(null); return undefined; }
+    if (label && label.id === Number(value)) return undefined;
+    api(`/netbox-devices?q=${encodeURIComponent(String(value))}`)
+      .then((r) => { if (alive) setLabel(r[0] || { id: Number(value), name: `#${value}`, missing: true }); })
+      .catch(() => { if (alive) setLabel({ id: Number(value), name: `#${value}` }); });
+    return () => { alive = false; };
+  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const search = async (q) => {
+    const text = String(q ?? query).trim();
+    if (!text) return;
+    setBusy(true);
+    setError('');
+    try {
+      setResults(await api(`/netbox-devices?q=${encodeURIComponent(text)}`));
+    } catch (e) {
+      setError(e.message);
+      setResults(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="col-span-3 rounded-lg border border-neutral-800 bg-[#18181b] p-2.5 space-y-2" data-testid="netbox-picker">
+      <div className="flex items-center gap-2 text-[11px] text-neutral-400">
+        <Link2 className="w-3.5 h-3.5" /> NetBox device
+        {value ? (
+          <span className={`px-1.5 py-0.5 rounded border text-[11px] ${label?.missing ? 'border-red-500/40 text-red-300' : 'border-emerald-500/40 text-emerald-200 bg-emerald-500/10'}`}>
+            {label ? `${label.name} (#${label.id})${label.site ? ` · ${label.site}` : ''}${label.missing ? ' · not found in NetBox' : ''}` : `#${value}`}
+          </span>
+        ) : (
+          <span className="px-1.5 py-0.5 rounded border border-sky-500/40 text-sky-300 text-[11px]">not linked: Inventory cannot compare this target</span>
+        )}
+        {value && <button type="button" onClick={() => onChange(null)} className="text-neutral-500 hover:text-red-300 text-[11px] underline">unlink</button>}
+      </div>
+      <div className="flex gap-2">
+        <input
+          className={inputCls}
+          value={query}
+          placeholder={`Search NetBox: name, serial, IP or #ID${defaultQuery ? ` (e.g. ${defaultQuery})` : ''}`}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); search(); } }}
+        />
+        <button type="button" disabled={busy} onClick={() => search(query || defaultQuery)} className={`${btnCls} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700 shrink-0`}>
+          {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />} Search
+        </button>
+      </div>
+      {error && <div className="text-[11px] text-red-300">{error}</div>}
+      {results && results.length === 0 && <div className="text-[11px] text-neutral-500">No NetBox device found.</div>}
+      {results && results.length > 0 && (
+        <div className="max-h-44 overflow-y-auto rounded border border-neutral-800 divide-y divide-neutral-800">
+          {results.map((d) => (
+            <button
+              type="button"
+              key={d.id}
+              onClick={() => { onChange(d.id); setLabel(d); setResults(null); setQuery(''); }}
+              className={`w-full text-left px-2.5 py-1.5 text-[11px] hover:bg-neutral-800 ${Number(value) === d.id ? 'bg-emerald-500/10' : ''}`}
+            >
+              <span className="text-white font-medium">{d.name}</span>
+              <span className="text-neutral-500"> #{d.id}{d.site ? ` · ${d.site}` : ''}{d.model ? ` · ${d.model}` : ''}{d.primaryIp ? ` · ${d.primaryIp}` : ''}{d.serial ? ` · SN ${d.serial}` : ''}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TargetForm({ initial, credentials, onSaved, onCancel, onToast }) {
   const [form, setForm] = useState({
     name: initial?.name || '',
@@ -243,7 +325,8 @@ function TargetForm({ initial, credentials, onSaved, onCancel, onToast }) {
     driver: initial?.driver || 'auto',
     credentialId: initial?.credentialId || '',
     snmpCredentialId: initial?.snmpCredentialId || '',
-    enabled: initial?.enabled !== false
+    enabled: initial?.enabled !== false,
+    netboxDeviceId: initial?.netboxDeviceId || null
   });
   const [busy, setBusy] = useState(false);
   const primary = credentials.filter((c) => c.kind === 'ssh' || c.kind === 'api_token');
@@ -293,6 +376,7 @@ function TargetForm({ initial, credentials, onSaved, onCancel, onToast }) {
         <label className="text-[11px] text-neutral-400 flex items-center gap-2 pt-5">
           <input type="checkbox" checked={form.enabled} onChange={set('enabled')} /> <span>Enabled</span>
         </label>
+        <NetboxDevicePicker value={form.netboxDeviceId} defaultQuery={form.name || form.mgmtIp} onChange={(id) => setForm((f) => ({ ...f, netboxDeviceId: id }))} />
       </div>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={`${btnCls} text-neutral-300 hover:bg-neutral-800`}>Cancel</button>
@@ -383,7 +467,7 @@ function TargetsTab({ targets, credentials, activeSite, reload, onToast }) {
   const importSite = async () => {
     try {
       const r = await api(`/targets/import-site/${activeSite.id}`, { method: 'POST', body: importCreds });
-      onToast?.(`Imported ${r.created} target(s) from ${r.site}${r.skipped ? `, ${r.skipped} already existed` : ''}`, 'success');
+      onToast?.(`Imported ${r.created} target(s) from ${r.site}${r.linked ? `, linked ${r.linked} existing target(s) to NetBox` : ''}${r.skipped ? `, ${r.skipped} already existed` : ''}`, 'success');
       if (r.errors?.length) onToast?.(r.errors.slice(0, 3).join(' | '), 'error');
       setImporting(false);
       reload();
@@ -464,6 +548,11 @@ function TargetsTab({ targets, credentials, activeSite, reload, onToast }) {
                   <span className="text-xs font-semibold text-white">{t.name}</span>
                   <span className="font-mono text-[11px] text-neutral-300">{t.mgmtIp}</span>
                   <span className="px-1.5 py-0.5 rounded bg-neutral-800 border border-neutral-700 text-[10px] text-neutral-300">{DRIVER_LABELS[t.driver] || t.driver}</span>
+                  {t.netboxDeviceId ? (
+                    <span className="px-1.5 py-0.5 rounded border border-emerald-500/30 text-[10px] text-emerald-300" title="Linked NetBox device">NetBox #{t.netboxDeviceId}</span>
+                  ) : (
+                    <button type="button" onClick={() => setEditing(t)} className="px-1.5 py-0.5 rounded border border-sky-500/40 text-[10px] text-sky-300 hover:bg-sky-500/10" title="Inventory cannot compare a target without a NetBox device">not linked to NetBox · link</button>
+                  )}
                 </div>
                 <div className="text-[11px] text-neutral-500 mt-1">
                   {credName(t.credentialId) ? <span className="mr-3">primary: {credName(t.credentialId)}</span> : <span className="mr-3">primary: –</span>}

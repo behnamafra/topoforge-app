@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, Check, X, Upload, Trash2, ShieldAlert, Settings2, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react';
+import { Loader2, Check, X, Upload, Trash2, ShieldAlert, Settings2, ChevronDown, ChevronRight, RotateCcw, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 
 // Phase 2: review and apply change sets built from an inventory run. Writes to NetBox only
@@ -54,7 +54,7 @@ function proposedText(c) {
   const p = c.proposed || {};
   switch (c.kind) {
     case 'target.link':
-      return `${p.name} (#${p.id})`;
+      return `${p.name} (#${p.id})${p.by && p.by !== 'serial' ? ` · matched by ${p.by === 'ip' ? 'IP' : 'name'}` : ''}`;
     case 'device.device_type':
       return `${p.model}${p.manufacturer ? ` · ${p.manufacturer}` : ''}`;
     case 'vc.create':
@@ -154,6 +154,9 @@ export default function ChangesTab({ onToast, focusId }) {
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [writeEnabled, setWriteEnabled] = useState(false);
+  const [policyKey, setPolicyKey] = useState(0); // remounts the policy panel after the switch changes here
+  const [confirmWrite, setConfirmWrite] = useState(false);
+  const [lastApply, setLastApply] = useState(null);
 
   const loadList = useCallback(async () => {
     try {
@@ -183,6 +186,8 @@ export default function ChangesTab({ onToast, focusId }) {
   useEffect(() => {
     setSel({});
     setConfirm(false);
+    setConfirmWrite(false);
+    setLastApply(null);
     load(setId);
   }, [setId, load]);
 
@@ -190,6 +195,21 @@ export default function ChangesTab({ onToast, focusId }) {
   const selected = useMemo(() => Object.keys(sel).filter((k) => sel[k]), [sel]);
   const pendingIds = useMemo(() => (cs?.changes || []).filter((c) => c.status === 'pending').map((c) => c.id), [cs]);
   const approvedCount = cs?.counts.approved || 0;
+  const approvedLinks = useMemo(() => (cs?.changes || []).filter((c) => c.status === 'approved' && c.kind === 'target.link').length, [cs]);
+  const canApply = approvedCount > 0 && (writeEnabled || approvedLinks > 0);
+  const applyCount = writeEnabled ? approvedCount : approvedLinks;
+
+  const turnOnWriting = async () => {
+    setConfirmWrite(false);
+    try {
+      const pol = await api('/policies', { method: 'PUT', body: { writeEnabled: true } });
+      setWriteEnabled(pol.writeEnabled);
+      setPolicyKey((k) => k + 1);
+      onToast?.('Writing to NetBox is ON. Press Apply to write the approved changes.', 'success');
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    }
+  };
 
   const decide = async (ids, decision) => {
     if (!ids.length) return;
@@ -206,6 +226,7 @@ export default function ChangesTab({ onToast, focusId }) {
     try {
       const r = await api(`/changesets/${cs.id}/apply`, { method: 'POST' });
       setCs(r);
+      setLastApply({ applied: r.counts.applied || 0, stale: r.counts.stale || 0, failed: r.counts.failed || 0, stoppedBy: r.stoppedBy || null, heldBack: r.heldBack || 0, at: Date.now() });
       const msg = `${r.counts.applied} applied${r.counts.stale ? ` · ${r.counts.stale} stale` : ''}${r.counts.failed ? ` · ${r.counts.failed} failed` : ''}`;
       onToast?.(r.stoppedBy ? `Stopped on a NetBox error: ${r.stoppedBy}` : msg, r.stoppedBy || r.counts.failed ? 'error' : 'success');
       loadList();
@@ -227,7 +248,7 @@ export default function ChangesTab({ onToast, focusId }) {
 
   return (
     <div className="space-y-3">
-      <PolicyPanel onToast={(m, t) => { onToast?.(m, t); api('/policies').then((p) => setWriteEnabled(p.writeEnabled)).catch(() => {}); }} />
+      <PolicyPanel key={policyKey} onToast={(m, t) => { onToast?.(m, t); api('/policies').then((p) => setWriteEnabled(p.writeEnabled)).catch(() => {}); }} />
 
       {!sets.length && (
         <div className="text-xs text-neutral-500 py-8 text-center">
@@ -253,12 +274,12 @@ export default function ChangesTab({ onToast, focusId }) {
               <button type="button" className={btnGrey} onClick={discard}><Trash2 className="w-3.5 h-3.5" /> Discard</button>
               <button
                 type="button"
-                disabled={busy || !approvedCount || !writeEnabled}
-                title={writeEnabled ? '' : 'Turn on “Allow writing to NetBox” in Policies & safety'}
+                disabled={busy || !canApply}
+                title={writeEnabled ? 'Write the approved changes to NetBox' : approvedLinks ? 'Writing to NetBox is off: only target links are applied' : 'Turn on “Allow writing to NetBox” first'}
                 onClick={() => setConfirm(true)}
-                className={`${btn} bg-violet-600 hover:bg-violet-500 text-white`}
+                className={`${btn} bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-40`}
               >
-                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Apply {approvedCount} approved
+                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Apply {applyCount} approved
               </button>
             </div>
           )}
@@ -268,13 +289,69 @@ export default function ChangesTab({ onToast, focusId }) {
       {confirm && (
         <div className="flex items-center gap-3 text-xs text-amber-100 bg-amber-500/10 border border-amber-500/40 rounded-lg px-3 py-2">
           <ShieldAlert className="w-4 h-4 text-amber-300" />
-          This writes {approvedCount} change(s) to NetBox. Each value is checked again before it is written.
-          <button type="button" className={`${btn} bg-amber-500 text-black hover:bg-amber-400 ml-auto`} onClick={apply}>Write to NetBox</button>
+          {writeEnabled
+            ? <>This writes {approvedCount} change(s) to NetBox. Each value is checked again before it is written.</>
+            : <>This links {approvedLinks} target(s) to their NetBox device (TopoForge only). The other {approvedCount - approvedLinks} approved change(s) wait until writing to NetBox is on.</>}
+          <button type="button" className={`${btn} bg-amber-500 text-black hover:bg-amber-400 ml-auto`} onClick={apply}>{writeEnabled ? 'Write to NetBox' : 'Link targets'}</button>
           <button type="button" className={btnGrey} onClick={() => setConfirm(false)}>Cancel</button>
         </div>
       )}
-      {cs && !writeEnabled && editable && approvedCount > 0 && (
-        <p className="text-[11px] text-neutral-400">Writing to NetBox is off, so Apply is disabled. You can still review and approve.</p>
+      {cs && editable && approvedCount > 0 && !confirm && !busy && (
+        <div data-testid="approved-waiting" className={`rounded-lg border px-3 py-2.5 text-xs ${writeEnabled ? 'border-violet-500/40 bg-violet-500/10 text-violet-100' : 'border-amber-500/40 bg-amber-500/10 text-amber-100'}`}>
+          <div className="flex items-start gap-2">
+            <Info className={`w-4 h-4 mt-0.5 shrink-0 ${writeEnabled ? 'text-violet-300' : 'text-amber-300'}`} />
+            <div className="flex-1 space-y-1">
+              <div>
+                <b>{approvedCount} approved change(s) are not in NetBox yet.</b> Approve only marks a change; nothing is written until you press <b>Apply</b>.
+              </div>
+              {!writeEnabled && (
+                <div className="text-amber-200/90">
+                  Writing to NetBox is <b>OFF</b>, so Apply cannot write to NetBox.
+                  {approvedLinks > 0 && <> The {approvedLinks} target link(s) can be applied now: they only change TopoForge.</>}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {!writeEnabled && !confirmWrite && (
+                <button type="button" className={`${btn} bg-amber-500 text-black hover:bg-amber-400`} onClick={() => setConfirmWrite(true)}>Turn on writing to NetBox</button>
+              )}
+              {!writeEnabled && confirmWrite && (
+                <>
+                  <span className="text-[11px] text-amber-200">NetBox is changed only by Apply. Turn on?</span>
+                  <button type="button" className={`${btn} bg-amber-500 text-black hover:bg-amber-400`} onClick={turnOnWriting}>Turn on</button>
+                  <button type="button" className={btnGrey} onClick={() => setConfirmWrite(false)}>Cancel</button>
+                </>
+              )}
+              {canApply && (
+                <button type="button" className={`${btn} bg-violet-600 hover:bg-violet-500 text-white`} onClick={() => setConfirm(true)}>
+                  <Upload className="w-3.5 h-3.5" /> Apply {applyCount}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {lastApply && (
+        <div data-testid="apply-result" className={`rounded-lg border px-3 py-2.5 text-xs ${lastApply.stoppedBy || lastApply.failed ? 'border-red-500/40 bg-red-500/10 text-red-100' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100'}`}>
+          <div className="flex items-start gap-2">
+            {lastApply.stoppedBy || lastApply.failed ? <AlertTriangle className="w-4 h-4 mt-0.5 text-red-300 shrink-0" /> : <CheckCircle2 className="w-4 h-4 mt-0.5 text-emerald-300 shrink-0" />}
+            <div className="flex-1 space-y-1">
+              <div>
+                <b>Apply finished:</b> {lastApply.applied} applied
+                {lastApply.stale > 0 && <> · {lastApply.stale} stale (NetBox changed since the run; nothing written)</>}
+                {lastApply.failed > 0 && <> · {lastApply.failed} failed</>}
+                {lastApply.heldBack > 0 && <> · {lastApply.heldBack} still approved, waiting for writing to NetBox</>}
+              </div>
+              {lastApply.stoppedBy && <div>Stopped on a NetBox error: <span className="font-mono">{lastApply.stoppedBy}</span>{/40[13]/.test(lastApply.stoppedBy) ? ' — the NetBox token probably lacks write permission for this object.' : ''}</div>}
+              {(lastApply.failed > 0 || lastApply.stale > 0) && <div>The reason for each change is in its Status column below.</div>}
+              <div className="text-[11px] opacity-80">
+                The Inventory report you created this set from still shows the old differences. Run the inventory again to compare with NetBox as it is now.
+              </div>
+            </div>
+            <button type="button" title="Close" onClick={() => setLastApply(null)} className="p-0.5 opacity-70 hover:opacity-100"><X className="w-3.5 h-3.5" /></button>
+          </div>
+        </div>
       )}
 
       {cs && (

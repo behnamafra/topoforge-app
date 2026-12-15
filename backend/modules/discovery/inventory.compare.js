@@ -90,10 +90,30 @@ function compareDevice({ target, job, facts, nb, index, netboxError = null }) {
   const memberSerials = (dev.members || []).map((m) => m.serial);
 
   if (!nb) {
+    // Phase 2 can link the target: one NetBox device with this serial, else one with this name, else this IP
     const owners = serialOwners(dev.serial);
-    // Phase 2 can link the target when exactly one NetBox device has this serial
-    if (owners.length === 1) row.suggestedLink = { id: owners[0].id, name: owners[0].name };
-    const hint = owners.length ? ` NetBox device "${owners[0].name}" (#${owners[0].id}) has this serial; link the target to it.` : '';
+    const uniq = (list) => [...new Map((list || []).map((d) => [d.id, d])).values()];
+    const short = (n) => String(n || '').trim().split('.')[0].toLowerCase();
+    const byName = uniq([...(index.byName?.get(short(dev.hostname)) || []), ...(index.byName?.get(short(target.name)) || [])]);
+    const byIp = uniq(index.byIp?.get(String(target.mgmtIp || '').trim()) || []);
+    let hint = '';
+    if (owners.length === 1) {
+      row.suggestedLink = { id: owners[0].id, name: owners[0].name, by: 'serial' };
+      hint = ` NetBox device "${owners[0].name}" (#${owners[0].id}) has this serial; "Create change set" proposes the link.`;
+    } else if (owners.length > 1) {
+      hint = ` ${owners.length} NetBox devices have serial ${dev.serial}; link it by hand (Targets > Edit > NetBox device).`;
+    } else if (byName.length === 1) {
+      row.suggestedLink = { id: byName[0].id, name: byName[0].name, by: 'name' };
+      hint = ` NetBox device "${byName[0].name}" (#${byName[0].id}) has the same name${dev.serial ? (byName[0].serial ? ` (its serial ${byName[0].serial} differs from the device's ${dev.serial})` : ` (NetBox has no serial for it; the device reports ${dev.serial})`) : ''}; "Create change set" proposes the link (needs approval).`;
+    } else if (byIp.length === 1) {
+      row.suggestedLink = { id: byIp[0].id, name: byIp[0].name, by: 'ip' };
+      hint = ` NetBox device "${byIp[0].name}" (#${byIp[0].id}) has ${target.mgmtIp}; "Create change set" proposes the link (needs approval).`;
+    } else if (byName.length > 1 || byIp.length > 1) {
+      hint = ` Several NetBox devices match its name or IP; link it by hand (Targets > Edit > NetBox device).`;
+    } else {
+      hint = ` No NetBox device has its serial${dev.serial ? ` ${dev.serial}` : ''}, name "${short(dev.hostname) || target.name}" or IP ${target.mgmtIp}; link it by hand (Targets > Edit > NetBox device).`;
+    }
+    row.linkHelp = hint.trim();
     add(
       'unlinked',
       'info',

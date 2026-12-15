@@ -75,8 +75,13 @@ function planChanges(rows, policies, vlanSites = {}) {
   const skipped = [];
   let ignored = 0;
   const push = (row, kind, field, current, proposed, extra = {}) => {
-    const policy = pol[extra.policyKey || KINDS[kind].policy];
+    let policy = pol[extra.policyKey || KINDS[kind].policy];
     delete extra.policyKey;
+    // a link found by name or IP (not by serial) is never automatic
+    if (extra.forceApprove) {
+      if (policy === 'auto') policy = 'approve';
+      delete extra.forceApprove;
+    }
     if (policy === 'ignore') {
       ignored++;
       return;
@@ -128,8 +133,10 @@ function planChanges(rows, policies, vlanSites = {}) {
       const rivals = row.suggestedLink ? suggested.get(row.suggestedLink.id) : null;
       if (!taken && rivals && rivals.length > 1) skip(row, 'duplicate_target', `Targets ${rivals.map((n) => `"${n}"`).join(' and ')} all have the serial of NetBox device "${row.suggestedLink.name}"; keep one target, then run again`);
       else if (taken) skip(row, 'duplicate_target', `NetBox device "${row.suggestedLink.name}" (same serial) is already linked to target "${taken[0]}"; this target is probably a duplicate`);
-      else if (row.suggestedLink) push(row, 'target.link', 'netbox_device_id', row.netboxDeviceId, { id: row.suggestedLink.id, name: row.suggestedLink.name });
-      else skip(row, 'unlinked', 'Not linked and no NetBox device has its serial; link it by hand or wait for Phase 5');
+      else if (row.suggestedLink) {
+        const by = row.suggestedLink.by || 'serial';
+        push(row, 'target.link', 'netbox_device_id', row.netboxDeviceId, { id: row.suggestedLink.id, name: row.suggestedLink.name, by }, by === 'serial' ? {} : { forceApprove: true });
+      } else skip(row, 'unlinked', row.linkHelp || 'Not linked and no NetBox device matches its serial, name or IP; link it in Targets > Edit > NetBox device');
       continue;
     }
     if (!nb) continue;

@@ -564,14 +564,18 @@ async function applyOne(c, ctx = new Map()) {
 const applying = new Set();
 
 async function applyChangeset(id, user = {}) {
-  if (!getPolicies().writeEnabled) {
-    throw new DiscoveryError('Writing to NetBox is turned off. Turn on "Allow writing to NetBox" in the Changes tab first.', 409);
-  }
+  const writeEnabled = getPolicies().writeEnabled;
   const set = db.prepare('SELECT * FROM discovery_changesets WHERE id = ?').get(id);
   if (!set) throw new DiscoveryError('Change set not found', 404);
   if (!['draft', 'partial'].includes(set.status) || applying.has(id)) throw new DiscoveryError(`Change set is ${set.status}`, 409);
-  const todo = db.prepare("SELECT * FROM discovery_changes WHERE changeset_id = ? AND status = 'approved' ORDER BY seq").all(id);
-  if (!todo.length) throw new DiscoveryError('No approved changes to apply');
+  const approved = db.prepare("SELECT * FROM discovery_changes WHERE changeset_id = ? AND status = 'approved' ORDER BY seq").all(id);
+  if (!approved.length) throw new DiscoveryError('No approved changes to apply');
+  // linking a target only changes TopoForge, so it is allowed while writing to NetBox is off
+  const todo = writeEnabled ? approved : approved.filter((c) => c.kind === 'target.link');
+  if (!todo.length) {
+    throw new DiscoveryError('Writing to NetBox is turned off. Turn on "Allow writing to NetBox" in the Changes tab first.', 409);
+  }
+  const heldBack = approved.length - todo.length;
 
   applying.add(id);
   db.prepare("UPDATE discovery_changesets SET status = 'applying' WHERE id = ?").run(id);
@@ -612,7 +616,7 @@ async function applyChangeset(id, user = {}) {
     const open = db.prepare("SELECT COUNT(*) AS c FROM discovery_changes WHERE changeset_id = ? AND status IN ('pending', 'approved', 'failed', 'stale')").get(id).c;
     db.prepare('UPDATE discovery_changesets SET status = ?, applied_by = ?, applied_at = ? WHERE id = ?').run(open ? 'partial' : 'applied', user.username || '', now(), id);
   }
-  return { ...getChangeset(id), stoppedBy };
+  return { ...getChangeset(id), stoppedBy, heldBack };
 }
 
 module.exports = { getPolicies, updatePolicies, createChangeset, getChangeset, listChangesets, decide, discard, applyChangeset, applyOne, Stale, Blocked };

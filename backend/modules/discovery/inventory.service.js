@@ -162,7 +162,7 @@ function cancelRun(id) {
 const chunks = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
 const qs = (key, values) => values.map((v) => `${key}=${encodeURIComponent(v)}`).join('&');
 
-async function fetchNetboxIndex(deviceIds, serials) {
+async function fetchNetboxIndex(deviceIds, serials, unlinked = { names: [], ips: [] }) {
   const devices = new Map();
   for (const part of chunks([...new Set(deviceIds)], NETBOX_BATCH)) {
     for (const d of await netboxFetchAll(`/dcim/devices/?${qs('id', part)}`)) devices.set(d.id, d);
@@ -177,6 +177,29 @@ async function fetchNetboxIndex(deviceIds, serials) {
   };
   for (const part of chunks([...new Set(serials.filter(Boolean))], NETBOX_BATCH)) {
     for (const d of await netboxFetchAll(`/dcim/devices/?${qs('serial', part)}`)) remember(d);
+  }
+  // unlinked targets: candidates by name (case-insensitive) and by management IP
+  const byName = new Map();
+  const byIp = new Map();
+  const names = [...new Set((unlinked.names || []).filter(Boolean))];
+  for (const part of chunks(names, NETBOX_BATCH)) {
+    for (const d of await netboxFetchAll(`/dcim/devices/?${qs('name__ie', part)}`)) {
+      const key = String(d.name || '').split('.')[0].toLowerCase();
+      byName.set(key, [...(byName.get(key) || []), d]);
+      const full = String(d.name || '').toLowerCase();
+      if (full !== key) byName.set(full, [...(byName.get(full) || []), d]);
+    }
+  }
+  const ips = [...new Set((unlinked.ips || []).filter(Boolean))];
+  for (const part of chunks(ips, NETBOX_BATCH)) {
+    for (const a of await netboxFetchAll(`/ipam/ip-addresses/?${qs('address', part)}`)) {
+      const devRef = a.assigned_object?.device;
+      if (!devRef?.id) continue;
+      const host = String(a.address || '').split('/')[0];
+      const list = byIp.get(host) || [];
+      if (!list.some((x) => x.id === devRef.id)) list.push({ id: devRef.id, name: devRef.name || devRef.display || `#${devRef.id}` });
+      byIp.set(host, list);
+    }
   }
   const vcIds = [...new Set([...devices.values()].map((d) => d.virtual_chassis?.id).filter(Boolean))];
   const vcMembers = new Map();
@@ -198,7 +221,7 @@ async function fetchNetboxIndex(deviceIds, serials) {
     const t = types.get(d.device_type?.id);
     if (t) d.device_type = { ...d.device_type, part_number: t.part_number || '', model: t.model, slug: t.slug };
   }
-  return { devices, bySerial, vcMembers };
+  return { devices, bySerial, vcMembers, byName, byIp };
 }
 
 /** Phase 3 reads: interfaces of every device that may own a collected interface, IPs, site VLAN groups. */
@@ -359,7 +382,12 @@ async function buildReport(runId, { refresh = false } = {}) {
     const ids = items.map((i) => i.target.netboxDeviceId).filter(Boolean);
     const serials = items.flatMap((i) => (i.facts ? [i.facts.device.serial, ...(i.facts.device.members || []).map((m) => m.serial)] : []));
     try {
-      index = await fetchNetboxIndex(ids, serials);
+      const loose = items.filter((i) => i.facts && !i.target.netboxDeviceId);
+      const unlinked = {
+        names: loose.flatMap((i) => [i.target.name, i.facts.device.hostname].map((n) => String(n || '').trim().split('.')[0]).filter(Boolean)),
+        ips: loose.map((i) => i.target.mgmtIp)
+      };
+      index = await fetchNetboxIndex(ids, serials, unlinked);
       await fetchInterfaceIndex(index, items);
       await fetchNeighborIndex(index, items);
     } catch (err) {

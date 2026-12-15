@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.3.2 - 2026-12-15
+
+### Fixed
+- Device Discovery: approved changes that were never written because Apply was not pressed or writing
+  to NetBox was off. The Changes tab now says so as soon as changes are approved, can turn writing on
+  (after confirmation) and apply from the same place, and shows the result of each apply.
+- Device Discovery: targets added by hand stayed "not linked to a NetBox device". Targets can be linked
+  in the target form (NetBox search by name, serial, IP or ID); a link is proposed by serial, name or
+  management IP (name/IP always need approval); importing a site links existing targets.
+
+### Changed
+- Target links can be applied while writing to NetBox is off (they only change TopoForge).
+
 ## 7.3.1 - 2026-12-15
 
 ### Changed

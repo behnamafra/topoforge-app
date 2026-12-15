@@ -198,6 +198,13 @@ function saveTarget(input, id = null) {
   const mgmtIp = normalizeIp(merged.mgmtIp);
   const driver = String(merged.driver || 'auto');
   if (!DRIVERS.includes(driver)) throw new DiscoveryError(`driver must be one of ${DRIVERS.join(', ')}`);
+  if (merged.netboxDeviceId !== undefined && merged.netboxDeviceId !== null && merged.netboxDeviceId !== '') {
+    const nbId = Number(String(merged.netboxDeviceId).replace('#', ''));
+    if (!Number.isInteger(nbId) || nbId <= 0) throw new DiscoveryError('NetBox device must be a NetBox device ID');
+    merged.netboxDeviceId = nbId;
+  } else {
+    merged.netboxDeviceId = null;
+  }
   const credentialId = assertCredential(merged.credentialId || null, ['ssh', 'api_token'], 'Primary credential');
   const snmpCredentialId = assertCredential(merged.snmpCredentialId || null, ['snmp_v2c', 'snmp_v3'], 'SNMP credential');
 
@@ -250,6 +257,7 @@ function importTargetsFromSite(siteId, defaults = {}) {
     .all(siteId);
   let created = 0;
   let skipped = 0;
+  let linked = 0;
   const errors = [];
   for (const n of nodes) {
     let ip;
@@ -259,8 +267,16 @@ function importTargetsFromSite(siteId, defaults = {}) {
       errors.push(`${n.name}: ${e.message}`);
       continue;
     }
-    if (db.prepare('SELECT 1 FROM discovery_targets WHERE mgmt_ip = ?').get(ip)) {
-      skipped++;
+    const existing = db.prepare('SELECT id, netbox_device_id, node_id, site_id FROM discovery_targets WHERE mgmt_ip = ?').get(ip);
+    if (existing) {
+      // an existing target (e.g. added by hand) gets the NetBox device of this node if it has none
+      if (!existing.netbox_device_id && n.netboxDeviceId) {
+        db.prepare('UPDATE discovery_targets SET netbox_device_id = ?, node_id = COALESCE(node_id, ?), site_id = COALESCE(site_id, ?), updated_at = ? WHERE id = ?')
+          .run(n.netboxDeviceId, n.id, siteId, now(), existing.id);
+        linked++;
+      } else {
+        skipped++;
+      }
       continue;
     }
     saveTarget({
@@ -275,7 +291,7 @@ function importTargetsFromSite(siteId, defaults = {}) {
     });
     created++;
   }
-  return { site: site.name, created, skipped, errors };
+  return { site: site.name, created, skipped, linked, errors };
 }
 
 // ---------------------------------------------------------------- jobs

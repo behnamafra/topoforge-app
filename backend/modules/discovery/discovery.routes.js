@@ -4,6 +4,7 @@ const { requireAuth, requireAdmin } = require('../../middleware/auth');
 const { getOrCreateConfigSecret } = require('../../services/crypto.service');
 const svc = require('./discovery.service');
 const inventory = require('./inventory.service');
+const { searchNetboxDevices } = require('./netboxLookup');
 
 // ------------------------------------------------------------------ admin API (/api/discovery)
 const router = express.Router();
@@ -44,6 +45,14 @@ const wrapAsync = (fn) => async (req, res) => {
     res.status(status).json({ error: status === 500 ? 'Internal error' : err.message });
   }
 };
+// NetBox device search for linking a target by hand (read-only)
+router.get('/netbox-devices', wrapAsync(async (req) => {
+  try {
+    return await searchNetboxDevices(req.query.q);
+  } catch (err) {
+    throw new svc.DiscoveryError(err.status === 400 ? err.message : `NetBox search failed: ${err.message}`, err.status === 400 ? 400 : 502);
+  }
+}));
 router.get('/runs', wrap((req) => inventory.listRuns(req.query.limit)));
 router.post('/runs', wrap((req) => inventory.startRun(req.body || {}, req.user?.username)));
 router.get('/runs/:id', wrap((req) => inventory.getRun(req.params.id)));
