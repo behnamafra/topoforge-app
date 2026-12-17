@@ -36,7 +36,6 @@
 
 ## 📸 Screenshots
 
-> Place screenshots in `docs/screenshots/` with the file names below.
 
 | Main Topology Canvas & Boundary Zones | Parallel Links & Line Styles (Straight / Curved / 90°) |
 | :---: | :---: |
