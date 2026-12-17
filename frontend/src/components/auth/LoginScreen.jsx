@@ -81,7 +81,7 @@ export default function LoginScreen({ onLogin, error, submitting, notice }) {
           <span>
             Engineered by{' '}
             <span className="text-neutral-300 font-medium">
-              BEN-AFRA
+               BEN.A.
             </span>
           </span>
         </div>
