@@ -47,9 +47,9 @@
 | :---: | :---: |
 | ![NetBox Integration](docs/screenshots/netbox-import.png) | ![Quick Search](docs/screenshots/quick-search.png) |
 
-| 90° Orthogonal Routing | Device Discovery |
-| :---: | :---: |
-| ![Orthogonal Routing](docs/screenshots/ortho-routing.png) | ![Device Discovery](docs/screenshots/device-discovery.png) |
+| Device Discovery |
+| :---: |
+| ![Device Discovery](docs/screenshots/discovery.png) |
 
 ---
 
