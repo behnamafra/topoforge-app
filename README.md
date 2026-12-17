@@ -30,7 +30,6 @@
 - [Keyboard Shortcuts](#-keyboard-shortcuts)
 - [Security Notes](#-security-notes)
 - [Troubleshooting](#-troubleshooting)
-- [Documentation Set](#-documentation-set)
 - [License](#-license)
 
 ---
