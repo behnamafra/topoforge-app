@@ -86,12 +86,12 @@
 - **Device provisioning:** create devices in NetBox from TopoForge with duplicate-name protection, **rack capacity meters** (`Free U / Total U`), a **rack-unit picker** that locks occupied units based on device height, and front / rear mounting.
 - **Cable sync:** creating, editing or deleting links writes NetBox cables, including **one cable per Port-Channel member pair** and **inter-site cables** through Remote Site Peers.
 
-### 🛰️ Device Discovery (Phase 0)
+### 🛰️ Device Discovery
 - Connectivity probes against real devices over **SNMP v2c / v3**, **SSH** (Netmiko) and the **FortiGate REST API**.
 - Supported platforms: Cisco **IOS-XE** (Catalyst 9300 / 9500 / 3650 / 3850), legacy **IOS** (2960G / 2960X / 3750E, including old SSH algorithms), **NX-OS** (Nexus 5600 / 9300), **Junos** (SRX) and **FortiOS** (FortiGate).
 - **Credential profiles** encrypted at rest and write-only from the UI; **targets** created by hand or imported from a site.
 - A Python **collector** that pulls jobs from the backend (no listening ports), with leases, retries, one session per device and a strict, versioned data contract (`facts/v1`).
-- Phase 0 is read-only: it identifies devices (hostname, vendor, platform, OS version, model, serial) and does not write to NetBox yet. Inventory drift, approval-based NetBox updates, interfaces, LLDP/CDP cabling and new-device discovery follow in later phases.
+- Device discovery, credential profiles, targets, job queue, Python collector, connectivity probing, and NetBox integration with admin-approved creation of new devices and change set proposals for interfaces, IP addresses, and cable connections 
 
 ### 📡 Live Monitoring
 - **Ping:** ICMP with automatic TCP fallback (URL port, 22, 443, 80) or pure TCP mode; latency and up / down state on every node; probe-traffic estimate.
@@ -120,7 +120,7 @@
 | :--- | :--- |
 | NetBox sync | In-place link upsert, snapshot guard, soft-delete with grace period, per-site sync lock, 60 s default interval, fixes for devices deleted in NetBox, fake cable IDs, `PUT /api/links/:id` on unknown IDs (now 404) |
 | Routing | New global 90° orthogonal router with port distribution, corridor tracks, detours, line jumps and label collision handling |
-| Discovery | Device Discovery Phase 0: credential profiles, targets, job queue, Python collector, connectivity probe UI |
+| Discovery | Device discovery, credential profiles, targets, job queue, Python collector, connectivity probing, and NetBox integration with admin-approved creation of new devices and change set proposals for interfaces, IP addresses, and cable connections  |
 | Security | AES-256-GCM encryption of all stored secrets, with automatic migration of plaintext values from older databases |
 | Deployment | `install.sh` installs the collector (`--skip-collector` to opt out); `export-offline.sh --include-db --include-key` migrates the encryption key with the database; `collector/.venv`, caches and patch backups are excluded from bundles |
 | Docs | Ten technical documents (TF-01 … TF-10), see [Documentation Set](#-documentation-set) |
