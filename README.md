@@ -1,4 +1,4 @@
-# TopoForge
+# TopoForge – Network Topology & Automation
 
 ![Version](https://img.shields.io/badge/Version-v6.8.1-2563EB)
 ![Node.js](https://img.shields.io/badge/Node.js-v20%2B-339933?logo=nodedotjs&logoColor=white)
