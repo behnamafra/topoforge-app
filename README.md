@@ -123,7 +123,6 @@
 | Discovery | Device discovery, credential profiles, targets, job queue, Python collector, connectivity probing, and NetBox integration with admin-approved creation of new devices and change set proposals for interfaces, IP addresses, and cable connections  |
 | Security | AES-256-GCM encryption of all stored secrets, with automatic migration of plaintext values from older databases |
 | Deployment | `install.sh` installs the collector (`--skip-collector` to opt out); `export-offline.sh --include-db --include-key` migrates the encryption key with the database; `collector/.venv`, caches and patch backups are excluded from bundles |
-| Docs | Ten technical documents (TF-01 … TF-10), see [Documentation Set](#-documentation-set) |
 
 ---
 
@@ -589,24 +588,6 @@ Full reference: **TF-02 Data Model & Backend API**.
 | NetBox / Zabbix fail after migration; log shows `Cannot decrypt` | `secret.key` was not copied: copy it or re-enter the secrets |
 | `install.sh` stops: different encryption key | Decide which key belongs to the database; move the other aside and re-run |
 
----
-
-## 📚 Documentation Set
-
-| Document | Content |
-| :--- | :--- |
-| TF-01 System Overview & Architecture | Components, runtime, data ownership, architectural decisions |
-| TF-02 Data Model & Backend API | Tables, settings keys, full endpoint reference |
-| TF-03 Topology Canvas & Frontend | React architecture, data flow, canvas, layouts, undo / redo |
-| TF-04 Links & Routing | Link model, Port-Channels, bandwidth, 90° router |
-| TF-05 NetBox Integration | Import, sync engine and protection rules, provisioning, cable sync |
-| TF-06 Monitoring: Ping & Zabbix | Probes, host matching, map display |
-| TF-07 Web-SSH & Remote Access | Bridge protocol, SSH algorithms, `ssh://` handlers |
-| TF-08 Security, Auth & Audit | Authentication, encryption, audit, threat model, findings |
-| TF-09 Deployment & Operations | Install, offline bundles, migration, backup, upgrades |
-| TF-10 Device Discovery | Architecture, `facts/v1`, collector, roadmap, operator guide |
-
-Stored in `docs/` as PDF and Word.
 
 ---
 
