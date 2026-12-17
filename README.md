@@ -165,8 +165,8 @@ topoforge-app/
 ├── scripts/
 │   └── export-offline.sh                # Offline bundle (--include-db, --include-key)
 ├── docs/
-│   ├── screenshots/
-│   └── TF-01 … TF-10 (PDF / DOCX)       # Technical documentation set
+│   └── screenshots/
+│   
 ├── backend/
 │   ├── server.js                        # Express + WebSocket (/api/ssh-ws) entry point
 │   ├── db/database.js                   # Schema, auto-initialisation, additive migrations
@@ -272,7 +272,6 @@ rm ../topoforge-offline-v6.8.1*.tar.gz       # especially a WITH-SECRETS bundle
 
 `install.sh` restores a bundled key into the config directory before the backend starts. It never overwrites a different existing key; in that case it stops and asks you to decide. If Node.js on the target has a different ABI, `better-sqlite3` is rebuilt from local headers without internet access.
 
-> ⚠️ A **WITH-SECRETS** bundle contains the database **and** the key that decrypts the NetBox token and device passwords. Treat it like a password file and delete it after installation.
 
 ### Option 3: Manual Installation
 
@@ -376,7 +375,6 @@ bash collector/install-collector.sh --offline        # on the offline server: in
 | `--user <name>` | Service user (must be the same user as `topoforge.service`; default: the installing user) |
 | `--no-service` | Install the virtual environment only, without the systemd unit |
 
-> `paramiko` is pinned to `>=3.4,<4`: paramiko 4 removed `diffie-hellman-group1/14-sha1` and `ssh-rsa`, which IOS 12.2 / 15.0 on Catalyst 2960G and 3750E require. The installer checks the installed version.
 
 ### First Connectivity Test
 
@@ -506,8 +504,6 @@ Set-ItemProperty -Path 'HKCU:\Software\Classes\ssh\shell\open\command' -Name '(D
 
 To remove it: `Remove-Item -Recurse HKCU:\Software\Classes\ssh`.
 
-> The handlers in earlier README versions placed the URL directly inside a shell command line. Replace them with the handler above.
-
 ---
 
 ## 🔌 API Overview
@@ -530,7 +526,6 @@ All endpoints are under `/api`; send `Authorization: Bearer <token>`. Errors are
 | `GET / DELETE` | `/api/audit-logs` | Admin | Search / purge audit log |
 | `WS / WSS` | `/api/ssh-ws?token=...` | Auth | Web-SSH terminal stream |
 
-Full reference: **TF-02 Data Model & Backend API**.
 
 ---
 
