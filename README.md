@@ -118,7 +118,7 @@
 
 | Area | Change |
 | :--- | :--- |
-| NetBox sync | In-place link upsert, snapshot guard, soft-delete with grace period, per-site sync lock, 60 s default interval, fixes for devices deleted in NetBox, fake cable IDs, `PUT /api/links/:id` on unknown IDs (now 404) |
+| NetBox sync | In-place link upsert, snapshot guard, soft-delete with grace period, per-site sync lock, 60 s default interval, fixes for devices deleted in NetBox, fake cable IDs, `PUT /api/links/:id` on unknown IDs |
 | Routing | New global 90° orthogonal router with port distribution, corridor tracks, detours, line jumps and label collision handling |
 | Discovery | Device discovery, credential profiles, targets, job queue, Python collector, connectivity probing, and NetBox integration with admin-approved creation of new devices and change set proposals for interfaces, IP addresses, and cable connections  |
 | Security | AES-256-GCM encryption of all stored secrets, with automatic migration of plaintext values from older databases |
