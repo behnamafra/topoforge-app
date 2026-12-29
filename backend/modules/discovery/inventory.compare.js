@@ -13,7 +13,7 @@
  * Nothing here writes to NetBox: Phase 1 only reports.
  */
 
-const { compareInterfaces } = require('./interfaces.compare');
+const { compareInterfaces, validVid } = require('./interfaces.compare');
 const { compareNeighbors } = require('./neighbors.compare');
 
 const OS_VERSION_FIELDS = ['os_version', 'software_version', 'sw_version', 'firmware_version', 'version'];
@@ -146,7 +146,16 @@ function compareDevice({ target, job, facts, nb, index, netboxError = null }) {
     site: nb.site?.name || null,
     siteRef: nb.site ? { id: nb.site.id, name: nb.site.name, slug: nb.site.slug } : null
   };
-  row.vlans = facts?.vlans || [];
+  // VLAN IDs NetBox cannot store (0 = priority tag / no VLAN, 4095, junk) are left out and reported once
+  const badVids = new Set();
+  for (const v of facts?.vlans || []) if (!validVid(v.vid)) badVids.add(v.vid);
+  for (const i of facts?.interfaces || []) {
+    for (const v of [i.access_vlan, i.native_vlan, ...(i.allowed_vlans || [])]) if (v !== null && v !== undefined && !validVid(v)) badVids.add(v);
+  }
+  row.vlans = (facts?.vlans || []).filter((v) => validVid(v.vid));
+  if (badVids.size) {
+    add('vlan_out_of_range', 'info', 'vlans', [...badVids].join(', '), null, `VLAN ID ${[...badVids].join(', ')} cannot be stored in NetBox (valid 1-4094) and is left out`);
+  }
 
   // --- serial
   const nbSerial = (nb.serial || '').trim();

@@ -190,7 +190,7 @@ function planChanges(rows, policies, vlanSites = {}) {
     if (ifc) {
       const site = nb.siteRef;
       const need = (vid, name) => {
-        if (!site || !vid) return;
+        if (!site || !Number.isInteger(Number(vid)) || Number(vid) < 1 || Number(vid) > 4094) return; // NetBox VLAN IDs: 1-4094
         if (!vlanNeeds.has(site.id)) vlanNeeds.set(site.id, { site, names: new Map() });
         const names = vlanNeeds.get(site.id).names;
         if (!names.get(vid)) names.set(vid, name || null);

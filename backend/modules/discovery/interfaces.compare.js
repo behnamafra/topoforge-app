@@ -23,6 +23,8 @@ const NB_TYPE_BY_NAME = [
 const lc = (s) => String(s ?? '').toLowerCase();
 const host = (cidr) => String(cidr).split('/')[0];
 const skipIp = (cidr) => /^(127\.|169\.254\.|0\.)/.test(cidr);
+// NetBox accepts VLAN IDs 1-4094 only; 0 (priority tag / "no VLAN") and 4095 are dropped everywhere
+const validVid = (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 4094;
 
 function nbType(i) {
   if (i.kind === 'lag') return 'lag';
@@ -54,8 +56,11 @@ function devView(i) {
     mtu: i.mtu ?? null,
     lag: i.lag || null,
     mode,
-    untagged: mode === 'access' ? i.access_vlan ?? null : mode ? i.native_vlan ?? null : null,
-    tagged: mode === 'tagged' ? [...(i.allowed_vlans || [])].sort((a, b) => a - b) : []
+    untagged: (() => {
+      const u = mode === 'access' ? i.access_vlan ?? null : mode ? i.native_vlan ?? null : null;
+      return u === null || validVid(u) ? (u === null ? null : Number(u)) : null;
+    })(),
+    tagged: mode === 'tagged' ? [...new Set((i.allowed_vlans || []).filter(validVid).map(Number))].sort((a, b) => a - b) : []
   };
 }
 
@@ -176,4 +181,4 @@ function compareInterfaces({ facts, nb, owners, ifacesByDevice, ipsByHost }) {
   };
 }
 
-module.exports = { compareInterfaces, nbType, nbView, devView };
+module.exports = { compareInterfaces, nbType, nbView, devView, validVid };

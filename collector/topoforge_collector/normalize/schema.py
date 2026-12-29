@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 SCHEMA_ID = "facts/v1"
 
@@ -65,6 +65,29 @@ class Interface(_Strict):
     vrf: Optional[str] = None
     ipv4: list[str] = Field(default_factory=list, description="CIDR, primary first")
     ipv6: list[str] = Field(default_factory=list)
+
+    # VLAN 0 (priority tag / "no VLAN") and anything outside 1-4094 cannot be a NetBox VLAN: drop it here
+    @field_validator("access_vlan", "native_vlan", mode="before")
+    @classmethod
+    def _one_vlan(cls, v):
+        try:
+            n = int(v)
+        except (TypeError, ValueError):
+            return None
+        return n if 1 <= n <= 4094 else None
+
+    @field_validator("allowed_vlans", mode="before")
+    @classmethod
+    def _vlan_list(cls, v):
+        out = []
+        for x in v or []:
+            try:
+                n = int(x)
+            except (TypeError, ValueError):
+                continue
+            if 1 <= n <= 4094 and n not in out:
+                out.append(n)
+        return sorted(out)
 
 
 class Vlan(_Strict):

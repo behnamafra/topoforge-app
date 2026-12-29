@@ -361,7 +361,7 @@ export default function ChangesTab({ onToast, focusId }) {
               <span key={k} className={`px-2 py-0.5 rounded border ${STATUS_CLS[k]}`}>{k} {n}</span>
             ))}
             {cs.ignored > 0 && <span className="px-2 py-0.5 rounded border border-neutral-700 text-neutral-500">ignored by policy {cs.ignored}</span>}
-            {cs.truncated > 0 && <span className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300">{cs.truncated} more after this set (max 200)</span>}
+            {cs.truncated > 0 && <span className="px-2 py-0.5 rounded border border-amber-500/40 text-amber-300">{cs.truncated} more after this set (at most {cs.maxChanges || 500} per set): apply this one, then Create change set again</span>}
           </div>
 
           {cs.changes.length > 0 && (

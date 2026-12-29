@@ -1,5 +1,19 @@
 # Changelog
 
+## 8.0.1 - 2026-12-29
+
+### Fixed
+- Device Discovery: VLAN 0 (and any ID outside 1-4094) no longer reaches a change set; it is reported
+  once as info. Collector 0.5.1 drops such IDs too.
+- Device Discovery: a VLAN whose name is already used in the site VLAN group is created as
+  "name (vid)" instead of failing.
+- Device Discovery: a NetBox 500 on one change fails only that change; Apply goes on.
+- Inventory: Re-compare shows that it ran and what changed; compare and device-read times are shown.
+- Changes: the per-set limit text said 200; it is 500.
+
+### Added
+- Inventory: "Re-read devices" starts a new run over the same scope.
+
 ## 8.0.0 - 2026-12-15
 
 ### Added

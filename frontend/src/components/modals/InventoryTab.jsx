@@ -11,7 +11,8 @@ import {
   AlertTriangle,
   Info,
   Search,
-  GitPullRequestArrow
+  GitPullRequestArrow,
+  RotateCw
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 
@@ -256,6 +257,8 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
   const [scope, setScope] = useState(activeSite ? 'site' : 'all');
   const [targetId, setTargetId] = useState('');
   const [busy, setBusy] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [compareNote, setCompareNote] = useState(null);
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState({});
@@ -286,13 +289,54 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
       } else {
         setRuns((list) => list.map((x) => (x.id === r.id ? r : x)));
       }
+      return rep;
     } catch (err) {
       onToast?.(err.message, 'error');
+      return null;
     }
   }, [onToast]);
 
+  // Re-compare: the same device data as this run, against NetBox as it is now
+  const countBy = (rep) => {
+    const m = {};
+    for (const r of rep?.rows || []) m[r.status] = (m[r.status] || 0) + 1;
+    return m;
+  };
+  const recompare = async () => {
+    const before = countBy(report);
+    setComparing(true);
+    setCompareNote(null);
+    const rep = await loadReport(runId, true);
+    setComparing(false);
+    if (!rep) return;
+    const after = countBy(rep);
+    const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => (before[k] || 0) !== (after[k] || 0));
+    const changed = keys.map((k) => `${STATUS[k]?.label || k} ${before[k] || 0} → ${after[k] || 0}`).join(' · ');
+    const note = { at: rep.generatedAt, text: changed || 'no status changed' };
+    setCompareNote(note);
+    onToast?.(`Compared again with NetBox: ${note.text}`, 'success');
+  };
+
+  // Re-read devices: a new run over the same scope (the collector reads every device again)
+  const rereadDevices = async () => {
+    if (!run) return;
+    const body = run.scope === 'site' ? { scope: 'site', siteId: run.scopeId } : run.scope === 'target' ? { scope: 'target', targetId: run.scopeId } : { scope: 'all' };
+    setBusy(true);
+    try {
+      const r = await api('/runs', { method: 'POST', body });
+      onToast?.(`New run started for ${r.total} target(s): the devices are read again`, 'success');
+      await loadRuns(true);
+      setRunId(r.id);
+    } catch (err) {
+      onToast?.(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     clearTimeout(timer.current);
+    setCompareNote(null);
     setReport(null);
     setRun(null);
     setOpen({});
@@ -421,8 +465,11 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
               <Square className="w-3.5 h-3.5" /> Cancel
             </button>
           )}
-          <button type="button" title="Compare again with the current NetBox data" disabled={!run || run.status === 'running'} onClick={() => loadReport(runId, true)} className={`${btnCls} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700`}>
-            <RefreshCw className="w-3.5 h-3.5" /> Re-compare
+          <button type="button" title="Compare this run's device data again with NetBox as it is now (the devices are not read again)" disabled={!run || run.status === 'running' || comparing} onClick={recompare} className={`${btnCls} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700`}>
+            {comparing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} {comparing ? 'Comparing…' : 'Re-compare'}
+          </button>
+          <button type="button" title="Start a new run over the same scope: the collector reads every device again" disabled={!run || run.status === 'running' || busy} onClick={rereadDevices} className={`${btnCls} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700`}>
+            <RotateCw className="w-3.5 h-3.5" /> Re-read devices
           </button>
           <button type="button" disabled={!report} onClick={exportCsv} className={`${btnCls} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700`}>
             <FileDown className="w-3.5 h-3.5" /> CSV
@@ -449,6 +496,16 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
               </span>
             </div>
           )}
+        </div>
+      )}
+
+      {report && (
+        <div className="flex items-center gap-2 text-[11px] text-neutral-400" data-testid="compare-note">
+          <span>
+            Compared with NetBox {fmtTime(report.generatedAt)}
+            {run?.finishedAt ? ` · devices read ${fmtTime(run.finishedAt)}` : ''}
+          </span>
+          {compareNote && <span className="px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-200">Re-compared: {compareNote.text}</span>}
         </div>
       )}
 

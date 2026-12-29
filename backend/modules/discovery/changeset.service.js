@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const { db } = require('./discovery.db');
 const svc = require('./discovery.service');
 const inventory = require('./inventory.service');
-const { planChanges, normalizePolicies, KINDS, POLICY_KEYS, NEVER_AUTO } = require('./changeset.plan');
+const { planChanges, normalizePolicies, KINDS, POLICY_KEYS, NEVER_AUTO, MAX_CHANGES } = require('./changeset.plan');
 const { nbView } = require('./interfaces.compare');
 const { netboxRequest, netboxFetchAll, clearNetboxMetadataCache } = require('../../services/netbox.service');
 const { getSetting, setSetting } = require('../../services/settings.service');
@@ -97,6 +97,7 @@ function setToPublic(row) {
     policies: P(row.policies_json),
     ignored: row.ignored,
     truncated: row.truncated,
+    maxChanges: MAX_CHANGES,
     counts: {
       pending: counts.pending || 0,
       approved: counts.approved || 0,
@@ -328,10 +329,16 @@ async function applyPhase3(c, cur, next, ctx) {
   if (c.kind === 'vlan.create') {
     const g = (await netboxFetchAll(`/ipam/vlan-groups/?slug=${q(next.groupSlug)}`))[0];
     if (!g) throw new Blocked(`VLAN group "${next.groupSlug}" does not exist (approve "Create site VLAN group")`);
-    const found = (await netboxFetchAll(`/ipam/vlans/?group_id=${g.id}&vid=${next.vid}`))[0];
+    const vid = Number(next.vid);
+    if (!Number.isInteger(vid) || vid < 1 || vid > 4094) throw new Blocked(`VLAN ID ${next.vid} cannot be stored in NetBox (valid 1-4094)`);
+    const found = (await netboxFetchAll(`/ipam/vlans/?group_id=${g.id}&vid=${vid}`))[0];
     if (found) return `already exists (#${found.id})`;
-    const v = await nbWrite('/ipam/vlans/', 'POST', { vid: next.vid, name: next.name, group: g.id, status: 'active' });
-    return `VLAN ${v.vid} "${v.name}" (#${v.id}) created in ${g.name}`;
+    // NetBox wants VLAN names unique inside a group: a name another VLAN already has gets its ID appended
+    let name = String(next.name || `VLAN${vid}`).trim().slice(0, 64) || `VLAN${vid}`;
+    const sameName = (await netboxFetchAll(`/ipam/vlans/?group_id=${g.id}&name=${q(name)}`)).find((x) => x.vid !== vid);
+    if (sameName) name = `${name.slice(0, 56)} (${vid})`;
+    const v = await nbWrite('/ipam/vlans/', 'POST', { vid, name, group: g.id, status: 'active' });
+    return `VLAN ${v.vid} "${v.name}" (#${v.id}) created in ${g.name}${sameName ? ` (name "${next.name}" is used by VLAN ${sameName.vid})` : ''}`;
   }
 
   const device = await nbGet(`/dcim/devices/${next.deviceId}/`);
@@ -581,11 +588,13 @@ async function applyChangeset(id, user = {}) {
   db.prepare("UPDATE discovery_changesets SET status = 'applying' WHERE id = ?").run(id);
   const mark = db.prepare('UPDATE discovery_changes SET status = ?, result = ?, applied_at = ? WHERE id = ?');
   let stoppedBy = null;
+  let serverErrors = 0; // NetBox 500s in a row
   const ctx = new Map();
   try {
     for (const c of todo) {
       try {
         const result = await applyOne(c, ctx);
+        serverErrors = 0;
         mark.run('applied', result, now(), c.id);
         recordAuditLog({
           username: user.username,
@@ -601,6 +610,10 @@ async function applyChangeset(id, user = {}) {
           mark.run('stale', `Not applied: ${err.message}`, null, c.id);
         } else if (err instanceof Blocked || (err.statusCode >= 400 && err.statusCode < 500 && ![401, 403, 404, 429].includes(err.statusCode))) {
           // a refused value (e.g. NetBox validation 400) fails this change only; the rest go on
+          mark.run('failed', err.message, null, c.id);
+        } else if (err.statusCode === 500 && ++serverErrors < 5) {
+          // NetBox 500 = its own error on this object (often a uniqueness clash): fail this change, go on;
+          // five in a row means NetBox itself is broken and we stop
           mark.run('failed', err.message, null, c.id);
         } else {
           // NetBox or network error: stop here, the rest stays approved for a later retry
