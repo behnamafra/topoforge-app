@@ -206,6 +206,16 @@ function saveTarget(input, id = null) {
     merged.netboxDeviceId = null;
   }
   const credentialId = assertCredential(merged.credentialId || null, ['ssh', 'api_token'], 'Primary credential');
+  // 8.2.0: a driver chosen by hand must get the kind of credential it can use
+  if (credentialId && merged.driver && merged.driver !== 'auto' && merged.driver !== 'snmp') {
+    const kind = db.prepare('SELECT kind FROM discovery_credentials WHERE id = ?').get(credentialId).kind;
+    const need = merged.driver === 'fortigate' ? 'api_token' : 'ssh';
+    if (kind !== need) {
+      throw new DiscoveryError(merged.driver === 'fortigate'
+        ? 'The FortiGate driver reads the REST API: give this target an API token credential, not SSH'
+        : `The ${merged.driver} driver uses SSH: give this target an SSH credential, not an API token`);
+    }
+  }
   const snmpCredentialId = assertCredential(merged.snmpCredentialId || null, ['snmp_v2c', 'snmp_v3'], 'SNMP credential');
 
   const t = now();
@@ -258,6 +268,7 @@ function importTargetsFromSite(siteId, defaults = {}) {
   let created = 0;
   let skipped = 0;
   let linked = 0;
+  const createdIds = [];
   const errors = [];
   for (const n of nodes) {
     let ip;
@@ -279,7 +290,7 @@ function importTargetsFromSite(siteId, defaults = {}) {
       }
       continue;
     }
-    saveTarget({
+    const t = saveTarget({
       name: n.name,
       mgmtIp: ip,
       siteId,
@@ -289,9 +300,10 @@ function importTargetsFromSite(siteId, defaults = {}) {
       credentialId: defaults.credentialId || null,
       snmpCredentialId: defaults.snmpCredentialId || null
     });
+    createdIds.push(t.id);
     created++;
   }
-  return { site: site.name, created, skipped, linked, errors };
+  return { site: site.name, created, skipped, linked, errors, createdIds };
 }
 
 // ---------------------------------------------------------------- jobs

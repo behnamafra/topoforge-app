@@ -7,6 +7,7 @@ const inventory = require('./inventory.service');
 const { searchNetboxDevices } = require('./netboxLookup');
 const newdev = require('./newdevices.service');
 const applyJobs = require('./applyjobs.service');
+const credrules = require('./credrules.service');
 
 // ------------------------------------------------------------------ admin API (/api/discovery)
 const router = express.Router();
@@ -33,7 +34,6 @@ router.get('/targets', wrap((req) => svc.listTargets(req.query.siteId)));
 router.post('/targets', wrap((req) => svc.saveTarget(req.body || {})));
 router.put('/targets/:id', wrap((req) => svc.saveTarget(req.body || {}, req.params.id)));
 router.delete('/targets/:id', wrap((req) => svc.deleteTarget(req.params.id)));
-router.post('/targets/import-site/:siteId', wrap((req) => svc.importTargetsFromSite(req.params.siteId, req.body || {})));
 router.post('/targets/:id/probe', wrap((req) => svc.enqueueJob(req.params.id, 'probe', req.user?.username)));
 
 // ---- Phase 1: inventory runs + drift report (read-only)
@@ -47,6 +47,19 @@ const wrapAsync = (fn) => async (req, res) => {
     res.status(status).json({ error: status === 500 ? 'Internal error' : err.message });
   }
 };
+
+router.post('/targets/import-site/:siteId', wrapAsync(async (req) => {
+  const r = svc.importTargetsFromSite(req.params.siteId, req.body || {});
+  // 8.2.0: the brand rules then set driver and credentials of the new targets
+  const ruled = await credrules.applyAfterImport(r.createdIds);
+  return { ...r, ruled: ruled.changed, errors: [...r.errors, ...ruled.errors] };
+}));
+
+// 8.2.0: credentials and driver by brand
+router.get('/credential-rules', wrap(() => credrules.getRules()));
+router.put('/credential-rules', wrap((req) => credrules.updateRules(req.body || {})));
+router.post('/credential-rules/plan', wrapAsync((req) => credrules.plan({ siteId: req.body?.siteId || null, targetIds: req.body?.targetIds || null })));
+router.post('/credential-rules/apply', wrapAsync((req) => credrules.apply({ siteId: req.body?.siteId || null, targetIds: req.body?.targetIds })));
 // NetBox device search for linking a target by hand (read-only)
 router.get('/netbox-devices', wrapAsync(async (req) => {
   try {

@@ -13,14 +13,46 @@ from ..parsers import fortios, iface_fortios, nbr_fortios
 from .base import Driver, DriverError, ProbeResult
 
 
+class FortiApiError(DriverError):
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
+
+
+def merge_vdoms(data) -> dict:
+    """`?vdom=*` answers one object per VDOM when VDOMs are on: merge them into one result list."""
+    if isinstance(data, list):
+        rows = []
+        for part in data:
+            if not isinstance(part, dict):
+                continue
+            vdom = part.get("vdom")
+            for row in part.get("results") or []:
+                if isinstance(row, dict):
+                    rows.append({**row, "vdom": row.get("vdom") or vdom})
+        return {"results": rows}
+    return data if isinstance(data, dict) else {"results": []}
+
+
 class FortiGateDriver(Driver):
     name = "api:fortios"
     transport = "api"
+    _session = None
 
-    def _get(self, path: str) -> dict:
+    def _http(self) -> requests.Session:
+        if self._session is None:
+            s = requests.Session()
+            s.trust_env = False  # devices are reached directly, never through HTTP(S)_PROXY of the host
+            self._session = s
+        return self._session
+
+    def _get(self, path: str):
         c = self.credential
         if c.kind != "api_token":
-            raise DriverError(f"Credential kind {c.kind!r} is not an API token")
+            raise DriverError(
+                f"The FortiGate driver reads the REST API, but this target's credential is {c.kind!r}: "
+                "give the target an API token credential (System > Administrators > REST API Admin)"
+            )
         token = c.secret.get("token")
         if not token:
             raise DriverError("API token credential is empty")
@@ -31,19 +63,45 @@ class FortiGateDriver(Driver):
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         url = f"{scheme}://{self.host}:{port}{path}"
         try:
-            r = requests.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=self.timeout, verify=verify)
+            r = self._http().get(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                                 timeout=self.timeout, verify=verify, allow_redirects=False)
         except requests.exceptions.SSLError as e:
-            raise DriverError("TLS verification failed (set verify_tls=false or install the CA)") from e
+            raise FortiApiError("TLS verification failed (untick 'verify TLS' on the credential or install the CA)") from e
+        except requests.exceptions.ConnectTimeout as e:
+            raise FortiApiError(f"No answer on {self.host}:{port} (firewall in between, wrong admin HTTPS port, or the "
+                                "interface does not allow HTTPS administrative access)") from e
+        except requests.exceptions.ConnectionError as e:
+            text = str(e).lower()
+            if "refused" in text:
+                raise FortiApiError(f"{self.host}:{port} refused the connection: the admin HTTPS port is probably different "
+                                    "(System > Settings > Administration port, often 8443/10443); set Port on the credential") from e
+            raise FortiApiError(f"FortiGate API unreachable on {self.host}:{port}: {type(e).__name__}") from e
         except requests.exceptions.RequestException as e:
-            raise DriverError(f"FortiGate API unreachable: {type(e).__name__}") from e
-        if r.status_code in (401, 403):
-            raise DriverError(f"FortiGate API rejected the token (HTTP {r.status_code}); check trusted hosts / profile")
+            raise FortiApiError(f"FortiGate API unreachable: {type(e).__name__}") from e
+        if r.status_code in (301, 302, 303, 307, 308):
+            raise FortiApiError(f"FortiGate redirected to {r.headers.get('location', '?')}: use scheme https and the admin HTTPS port", r.status_code)
+        if r.status_code == 401:
+            raise FortiApiError("FortiGate rejected the token (HTTP 401): wrong token, or this collector's IP is not in the API "
+                                "admin's Trusted Hosts", 401)
+        if r.status_code == 403:
+            raise FortiApiError(f"FortiGate refused {path.split('?')[0]} (HTTP 403): the API admin's profile has no read access "
+                                "to it, or the admin is limited to other VDOMs", 403)
         if r.status_code >= 400:
-            raise DriverError(f"FortiGate API HTTP {r.status_code}")
+            raise FortiApiError(f"FortiGate API HTTP {r.status_code} on {path.split('?')[0]}", r.status_code)
         try:
             return r.json()
         except ValueError as e:
-            raise DriverError("FortiGate API returned non-JSON") from e
+            raise FortiApiError("FortiGate answered without JSON (is this the admin HTTPS port of a FortiGate?)") from e
+
+    def _get_all_vdoms(self, path: str) -> dict:
+        """Every VDOM the token may see; an admin limited to its own VDOM gets that one."""
+        sep = "&" if "?" in path else "?"
+        try:
+            return merge_vdoms(self._get(f"{path}{sep}vdom=*"))
+        except FortiApiError as e:
+            if e.status in (400, 403, 404, 424):
+                return merge_vdoms(self._get(path))
+            raise
 
     def probe(self) -> ProbeResult:
         data = self._get("/api/v2/monitor/system/status")
@@ -69,13 +127,15 @@ class FortiGateDriver(Driver):
         device, parse_warnings = fortios.build_facts(status, ha)
         interfaces, vlans = [], []
         try:
-            interfaces, vlans, if_w = iface_fortios.build_interfaces(self._get("/api/v2/cmdb/system/interface?vdom=*"))
+            interfaces, vlans, if_w = iface_fortios.build_interfaces(self._get_all_vdoms("/api/v2/cmdb/system/interface"))
             warnings += if_w
         except DriverError as e:
             warnings.append(f"interfaces: {e}")
+        except Exception as e:  # noqa: BLE001 - one odd answer must not lose the device facts
+            warnings.append(f"interface parser failed: {type(e).__name__}: {e}")
         neighbors = []
         try:  # Phase 4, best effort: FortiOS 7.x only, and only where LLDP reception is on
-            neighbors = nbr_fortios.build_neighbors(self._get(nbr_fortios.PATH))
+            neighbors = nbr_fortios.build_neighbors(merge_vdoms(self._get(nbr_fortios.PATH)))
         except DriverError:
             pass
         except Exception as e:  # noqa: BLE001

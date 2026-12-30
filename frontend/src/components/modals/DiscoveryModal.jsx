@@ -18,7 +18,11 @@ import {
   GitPullRequestArrow,
   Link2,
   Search,
-  PackagePlus
+  PackagePlus,
+  Check,
+  Wand2,
+  ChevronDown,
+  ChevronRight
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import InventoryTab from './InventoryTab';
@@ -414,6 +418,150 @@ function ProbeResult({ job }) {
   );
 }
 
+/** 8.2.0: credentials and driver by brand, and the preview of what they change on the targets */
+function BrandRules({ credentials, activeSite, onToast, reload }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [pick, setPick] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [scope, setScope] = useState('site');
+
+  useEffect(() => {
+    api('/credential-rules').then((d) => { setData(d); setDraft(d); }).catch((e) => onToast?.(e.message, 'error'));
+  }, [onToast]);
+  if (!data || !draft) return null;
+  const dirty = JSON.stringify(data) !== JSON.stringify(draft);
+  const ruleCount = Object.values(data.rules).filter((r) => r.credentialId || r.snmpCredentialId).length;
+  const setRule = (d, k, v) => setDraft({ ...draft, rules: { ...draft.rules, [d]: { ...draft.rules[d], [k]: v || null } } });
+  const save = async () => {
+    setBusy(true);
+    try {
+      const d = await api('/credential-rules', { method: 'PUT', body: { rules: draft.rules, applyOnImport: draft.applyOnImport } });
+      setData(d);
+      setDraft(d);
+      onToast?.('Brand rules saved', 'success');
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const loadPreview = async () => {
+    setBusy(true);
+    try {
+      const p = await api('/credential-rules/plan', { method: 'POST', body: { siteId: scope === 'site' && activeSite ? activeSite.id : null } });
+      setPreview(p);
+      setPick(Object.fromEntries(p.rows.filter((x) => x.changes.length && !x.problem).map((x) => [x.targetId, true])));
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const applyPicked = async () => {
+    const ids = Object.keys(pick).filter((k) => pick[k]);
+    if (!ids.length) return;
+    setBusy(true);
+    try {
+      const r = await api('/credential-rules/apply', { method: 'POST', body: { targetIds: ids } });
+      onToast?.(`${r.changed} target(s) updated${r.errors.length ? ` · ${r.errors.length} error(s)` : ''}`, r.errors.length ? 'error' : 'success');
+      if (r.errors.length) onToast?.(r.errors.slice(0, 3).join(' | '), 'error');
+      setPreview(null);
+      reload();
+    } catch (e) {
+      onToast?.(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const credOptions = (kind) => credentials.filter((c) => (kind === 'snmp' ? c.kind.startsWith('snmp') : c.kind === kind));
+  const show = (o) => `${DRIVER_LABELS[o.driver] || o.driver}${o.credentialName ? ` · ${o.credentialName}` : ''}${o.snmpCredentialName ? ` · ${o.snmpCredentialName}` : ''}`;
+
+  return (
+    <div className="rounded-xl bg-[#1e1e22] border border-neutral-800" data-testid="brand-rules">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-3 py-2.5 text-xs text-neutral-200">
+        {open ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+        <KeyRound className="w-3.5 h-3.5 text-neutral-400" /> Credentials by brand
+        <span className="ml-auto text-[10px] text-neutral-400">{ruleCount ? `${ruleCount} brand rule(s)` : <span className="text-amber-300">no rules: every target uses the credential given to it</span>}</span>
+      </button>
+      {open && (
+        <div className="px-3 pb-3 space-y-3 text-xs">
+          <p className="text-[11px] text-neutral-400">
+            The brand of a target comes from its NetBox device (platform, else manufacturer and model), else from what the collector read.
+            FortiGates are read through the REST API (API token); Cisco and Juniper through SSH.
+          </p>
+          <table className="w-full text-[11px]">
+            <thead className="text-neutral-500 text-left"><tr><th className="font-normal py-1">Brand / driver</th><th className="font-normal">Primary credential</th><th className="font-normal">SNMP credential</th></tr></thead>
+            <tbody>
+              {Object.keys(draft.rules).map((d) => (
+                <tr key={d} className="border-t border-neutral-800">
+                  <td className="py-1.5 pr-2 text-neutral-200">{data.labels[d]}</td>
+                  <td className="py-1.5 pr-2">
+                    <select className={inputCls} value={draft.rules[d].credentialId || ''} onChange={(e) => setRule(d, 'credentialId', e.target.value)} data-testid={`rule-${d}-primary`}>
+                      <option value="">— keep the target's —</option>
+                      {credOptions(data.primaryKind[d]).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    {!credOptions(data.primaryKind[d]).length && <div className="text-[10px] text-amber-300 mt-0.5">No {data.primaryKind[d] === 'ssh' ? 'SSH' : 'API token'} credential yet (Credentials tab)</div>}
+                  </td>
+                  <td className="py-1.5">
+                    <select className={inputCls} value={draft.rules[d].snmpCredentialId || ''} onChange={(e) => setRule(d, 'snmpCredentialId', e.target.value)}>
+                      <option value="">— keep the target's —</option>
+                      {credOptions('snmp').map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-2 text-[11px] text-neutral-300">
+              <input type="checkbox" checked={draft.applyOnImport} onChange={(e) => setDraft({ ...draft, applyOnImport: e.target.checked })} /> Use these rules when importing a site
+            </label>
+            <button type="button" className={`${btnCls} bg-violet-600 hover:bg-violet-500 text-white ml-auto`} disabled={!dirty || busy} onClick={save}><Save className="w-3.5 h-3.5" /> Save rules</button>
+            <select className={`${inputCls} !w-auto`} value={scope} onChange={(e) => setScope(e.target.value)}>
+              {activeSite && <option value="site">Targets of {activeSite.name}</option>}
+              <option value="all">All targets</option>
+            </select>
+            <button type="button" className={`${btnCls} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700`} disabled={dirty || busy} title={dirty ? 'Save the rules first' : ''} onClick={loadPreview}>
+              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />} Preview on targets
+            </button>
+          </div>
+          {preview && (
+            <div className="rounded-lg border border-neutral-800" data-testid="rules-preview">
+              {preview.netboxError && <div className="px-3 py-2 text-[11px] text-amber-300">NetBox could not be read ({preview.netboxError}); brands come only from what the collector read.</div>}
+              <table className="w-full text-[11px]">
+                <thead className="text-neutral-500 text-left bg-[#1b1b1e]"><tr><th className="w-8" /><th className="font-normal py-1.5">Target</th><th className="font-normal">Brand</th><th className="font-normal">Now</th><th className="font-normal">After</th></tr></thead>
+                <tbody>
+                  {preview.rows.map((x) => (
+                    <tr key={x.targetId} className="border-t border-neutral-800 align-top" data-testid="rules-row">
+                      <td className="py-1.5 pl-2"><input type="checkbox" disabled={!x.changes.length} checked={Boolean(pick[x.targetId])} onChange={(e) => setPick({ ...pick, [x.targetId]: e.target.checked })} /></td>
+                      <td className="py-1.5 pr-2"><div className="text-neutral-100">{x.name}</div><div className="text-neutral-500 font-mono">{x.mgmtIp}</div></td>
+                      <td className="py-1.5 pr-2 text-neutral-300">{x.brand || '–'}<div className="text-neutral-500">{x.detected ? `→ ${DRIVER_LABELS[x.detected]} (${x.by})` : x.by}</div></td>
+                      <td className="py-1.5 pr-2 text-neutral-400">{show(x.from)}</td>
+                      <td className="py-1.5 pr-2">
+                        {x.changes.length ? <span className="text-emerald-300">{show(x.to)}</span> : <span className="text-neutral-500">no change</span>}
+                        {x.problem && <div className="text-amber-300">{x.problem}</div>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="flex justify-end gap-2 px-3 py-2 border-t border-neutral-800">
+                <button type="button" className={`${btnCls} text-neutral-300 hover:bg-neutral-800`} onClick={() => setPreview(null)}>Close</button>
+                <button type="button" className={`${btnCls} bg-violet-600 hover:bg-violet-500 text-white`} disabled={busy || !Object.values(pick).some(Boolean)} onClick={applyPicked}>
+                  <Check className="w-3.5 h-3.5" /> Apply to {Object.values(pick).filter(Boolean).length} target(s)
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TargetsTab({ targets, credentials, activeSite, reload, onToast }) {
   const [editing, setEditing] = useState(null);
   const [probing, setProbing] = useState({}); // targetId -> job
@@ -469,7 +617,7 @@ function TargetsTab({ targets, credentials, activeSite, reload, onToast }) {
   const importSite = async () => {
     try {
       const r = await api(`/targets/import-site/${activeSite.id}`, { method: 'POST', body: importCreds });
-      onToast?.(`Imported ${r.created} target(s) from ${r.site}${r.linked ? `, linked ${r.linked} existing target(s) to NetBox` : ''}${r.skipped ? `, ${r.skipped} already existed` : ''}`, 'success');
+      onToast?.(`Imported ${r.created} target(s) from ${r.site}${r.ruled ? `, driver and credentials of ${r.ruled} set by brand` : ''}${r.linked ? `, linked ${r.linked} existing target(s) to NetBox` : ''}${r.skipped ? `, ${r.skipped} already existed` : ''}`, 'success');
       if (r.errors?.length) onToast?.(r.errors.slice(0, 3).join(' | '), 'error');
       setImporting(false);
       reload();
@@ -499,9 +647,11 @@ function TargetsTab({ targets, credentials, activeSite, reload, onToast }) {
         </div>
       </div>
 
+      <BrandRules credentials={credentials} activeSite={activeSite} onToast={onToast} reload={reload} />
+
       {importing && (
         <div className="p-3.5 rounded-xl bg-[#1e1e22] border border-sky-500/30 space-y-2.5">
-          <p className="text-[11px] text-neutral-300">Create a target for every device of <b>{activeSite.name}</b> that has a NetBox primary IP, using:</p>
+          <p className="text-[11px] text-neutral-300">Create a target for every device of <b>{activeSite.name}</b> that has a NetBox primary IP, using these defaults (the brand rules, when set, then choose driver and credentials per device):</p>
           <div className="grid grid-cols-3 gap-2.5">
             <select className={inputCls} value={importCreds.driver} onChange={(e) => setImportCreds({ ...importCreds, driver: e.target.value })}>
               {Object.entries(DRIVER_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}

@@ -30,6 +30,9 @@ def _primary_driver(driver: str, host: str, cred: Credential | None, platform_hi
         return FortiGateDriver(host, cred, timeout)
     if cred.kind == "ssh":
         platform = driver if driver in NETMIKO_TYPES else platform_hint
+        if platform == "fortios" or driver == "fortigate":
+            raise DriverError("This is a FortiGate: TopoForge reads FortiGates through the REST API, not SSH. "
+                              "Give the target an API token credential (driver fortigate)")
         if platform not in NETMIKO_TYPES:
             raise DriverError("Cannot pick an SSH platform: set the target driver (ios/nxos/junos) or add an SNMP credential")
         return SshCliDriver(host, cred, platform, timeout)

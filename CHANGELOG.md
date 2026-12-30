@@ -1,5 +1,18 @@
 # Changelog
 
+## 8.2.0 - 2026-12-30
+
+### Added
+- Device Discovery: credentials and driver by brand (Cisco IOS, Cisco NX-OS, Juniper, FortiGate), from
+  the NetBox platform / manufacturer / model or what the collector read; preview and apply on targets,
+  used by Import site.
+
+### Fixed
+- FortiGate: interfaces of every VDOM are read (the read crashed on FortiGates with VDOMs); a
+  VDOM-limited API admin falls back to its own VDOM; FortiGates are never reached through a proxy;
+  clear errors for token, trusted hosts, profile, port and SSH credentials. Collector 0.5.2.
+- Targets: a driver chosen by hand must get the kind of credential it can use.
+
 ## 8.1.0 - 2026-12-30
 
 ### Added
