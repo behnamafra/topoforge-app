@@ -42,8 +42,8 @@ r = compareInterfaces({
   nb: master, owners: [master], ifacesByDevice: new Map([[1, [nbIf(12, 'Vlan10')]]]), ipsByHost
 });
 const k = r.items.map((i) => i.kind).join();
-ok('mask change -> ip_update; unassigned -> ip_assign', k === 'ip_update,ip_assign', r.items);
-ok('IP on another device -> conflict skip', r.skipped.some((s) => s.code === 'ip_conflict' && /OTHER/.test(s.reason)));
+ok('mask change -> ip_update; other device -> ip_reassign (8.3.0); unassigned -> ip_assign', k === 'ip_update,ip_reassign,ip_assign', r.items);
+ok('IP on another device -> reassign from OTHER, not a skip', r.items.some((i) => i.kind === 'ip_reassign' && i.from.deviceName === 'OTHER') && !r.skipped.some((s) => s.code === 'ip_conflict'));
 
 // FEX ownership (NX-OS)
 const n9k = { id: 5, name: 'N9K', serial: 'X', site: { id: 7 } };

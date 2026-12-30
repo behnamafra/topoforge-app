@@ -218,13 +218,18 @@ function compareDevice({ target, job, facts, nb, index, netboxError = null }) {
   if ((facts.interfaces || []).length && index.ifacesByDevice) {
     const fexOwners = (dev.members || []).filter((m) => m.role === 'fex').flatMap((m) => serialOwners(m.serial));
     const owners = [nb, ...vcMembers.filter((m) => m.id !== nb.id), ...fexOwners.filter((f) => f.id !== nb.id)];
-    const ifc = compareInterfaces({ facts, nb, owners, ifacesByDevice: index.ifacesByDevice, ipsByHost: index.ipsByHost || new Map() });
+    const ifc = compareInterfaces({ facts, nb, owners, ifacesByDevice: index.ifacesByDevice, ipsByHost: index.ipsByHost || new Map(), readHosts: index.readHosts || new Map() });
     row.interfaces = ifc;
     const changes = ifc.create + ifc.update + ifc.ips;
     if (changes) add('interfaces_diff', 'drift', 'interfaces', `${ifc.seen} on device`, null, `${ifc.create} interface(s) to create, ${ifc.update} to update, ${ifc.ips} IP change(s)`);
     const conflicts = ifc.skipped.filter((x) => x.code === 'ip_conflict');
     if (conflicts.length) add('ip_conflict', 'conflict', 'ipv4', conflicts.map((x) => x.name).join(', '), null, `${conflicts.length} IP address(es) are on other devices in NetBox: ${conflicts[0].reason}${conflicts.length > 1 ? ' …' : ''}`);
-    const waiting = ifc.skipped.filter((x) => x.code !== 'ip_conflict');
+    const moves = ifc.items.filter((x) => x.kind === 'ip_reassign');
+    if (moves.length) add('ip_reassign', 'drift', 'ipv4', moves.map((x) => `${x.name} ${x.address}`).join(', '), moves.map((x) => x.current).join(', '),
+      `${moves.length} IP address(es) are on another device in NetBox; "Reassign IP" moves them here (needs approval)`);
+    const dups = ifc.skipped.filter((x) => x.code === 'ip_duplicate');
+    if (dups.length) add('ip_duplicate', 'conflict', 'ipv4', dups.map((x) => x.name).join(', '), null, `${dups.length} IP address(es) are configured on two devices: ${dups[0].reason}${dups.length > 1 ? ' …' : ''}`);
+    const waiting = ifc.skipped.filter((x) => !['ip_conflict', 'ip_duplicate'].includes(x.code));
     if (waiting.length) add('interfaces_waiting', 'info', 'interfaces', null, null, `${waiting.length} interface(s) wait for their stack member / FEX to exist in NetBox`);
     if (ifc.notSeen) add('interfaces_not_seen', 'info', 'interfaces', null, `${ifc.notSeen}`, `${ifc.notSeen} NetBox interface(s) were not seen on the device (not deleted)`);
 

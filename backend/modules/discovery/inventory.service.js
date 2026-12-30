@@ -246,6 +246,19 @@ async function fetchInterfaceIndex(index, items) {
     if (nb.site?.slug) sites.set(nb.site.id, nb.site);
     for (const f of i.facts.interfaces) for (const c of f.ipv4 || []) hosts.add(String(c).split('/')[0]);
   }
+  // what each device's own target reported: an address reported by two devices is a real duplicate
+  index.readHosts = new Map();
+  for (const i of withIfaces) {
+    const nb = index.devices.get(Number(i.target.netboxDeviceId));
+    if (!nb) continue;
+    const mine = new Set();
+    for (const f of i.facts.interfaces) for (const c of f.ipv4 || []) mine.add(String(c).split('/')[0]);
+    const ids = [nb.id, ...(nb.virtual_chassis ? (index.vcMembers.get(nb.virtual_chassis.id) || []).map((m) => m.id) : [])];
+    for (const id of ids) {
+      if (!index.readHosts.has(id)) index.readHosts.set(id, new Set());
+      for (const h of mine) index.readHosts.get(id).add(h);
+    }
+  }
   index.ifacesByDevice = new Map();
   for (const part of chunks([...ownerIds], 20)) {
     for (const n of await netboxFetchAll(`/dcim/interfaces/?${qs('device_id', part)}`)) {

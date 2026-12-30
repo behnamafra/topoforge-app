@@ -22,6 +22,8 @@ const NB_TYPE_BY_NAME = [
 ];
 const lc = (s) => String(s ?? '').toLowerCase();
 const host = (cidr) => String(cidr).split('/')[0];
+// NetBox roles meant for addresses that live on several interfaces at once
+const SHARED_ROLES = new Set(['anycast', 'vip', 'vrrp', 'hsrp', 'glbp', 'carp']);
 const skipIp = (cidr) => /^(127\.|169\.254\.|0\.)/.test(cidr);
 // NetBox accepts VLAN IDs 1-4094 only; 0 (priority tag / "no VLAN") and 4095 are dropped everywhere
 const validVid = (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 4094;
@@ -73,8 +75,9 @@ const FIELD_GROUP = { description: 'iface_description', enabled: 'iface_attrs', 
  * @param {Array}  p.owners     NetBox devices that may own interfaces: nb, VC members, FEX devices
  * @param {Map}    p.ifacesByDevice  deviceId -> NetBox interfaces
  * @param {Map}    p.ipsByHost  '10.0.0.1' -> NetBox ip-address objects
+ * @param {Map}    [p.readHosts] NetBox device id -> Set of IPv4 hosts its own target reported in this run
  */
-function compareInterfaces({ facts, nb, owners, ifacesByDevice, ipsByHost }) {
+function compareInterfaces({ facts, nb, owners, ifacesByDevice, ipsByHost, readHosts = new Map() }) {
   const platform = facts.device?.platform;
   const members = facts.device?.members || [];
   const items = [];
@@ -155,8 +158,25 @@ function compareInterfaces({ facts, nb, owners, ifacesByDevice, ipsByHost }) {
       if (elsewhere) {
         const otherDev = elsewhere.assigned_object?.device;
         const sameUnit = otherDev && ownerById.has(otherDev.id);
-        if (sameUnit) items.push({ kind: 'ip_move', name: i.name, ...ref, ipId: elsewhere.id, address: cidr, current: `${elsewhere.assigned_object?.name || '?'}` });
-        else skipped.push({ name: i.name, reason: `IP ${cidr} is on ${otherDev ? `"${otherDev.name}" ` : ''}${elsewhere.assigned_object?.name || 'another object'} in NetBox (conflict)`, code: 'ip_conflict' });
+        if (sameUnit) {
+          items.push({ kind: 'ip_move', name: i.name, ...ref, ipId: elsewhere.id, address: cidr, current: `${elsewhere.assigned_object?.name || '?'}` });
+          continue;
+        }
+        const where = `${otherDev ? `"${otherDev.name}" ` : ''}${elsewhere.assigned_object?.name || 'another object'}`;
+        const role = String(elsewhere.role?.value ?? elsewhere.role ?? '').toLowerCase();
+        if (elsewhere.assigned_object_type !== 'dcim.interface' || !otherDev?.id) {
+          // VM interface, FHRP group, ...: never taken away automatically
+          skipped.push({ name: i.name, reason: `IP ${cidr} is on ${where} (${elsewhere.assigned_object_type || 'not an interface'}) in NetBox; change it by hand`, code: 'ip_conflict' });
+        } else if (SHARED_ROLES.has(role)) {
+          skipped.push({ name: i.name, reason: `IP ${cidr} is on ${where} in NetBox with role "${role}" (a shared address); left alone`, code: 'ip_conflict' });
+        } else if (readHosts.get(otherDev.id)?.has(host(cidr))) {
+          // both devices answered with this address in the same run: a real duplicate in the network
+          skipped.push({ name: i.name, reason: `IP ${cidr} is also configured on ${where} (read in this run): duplicate address in the network; fix the device, not NetBox`, code: 'ip_duplicate' });
+        } else {
+          items.push({ kind: 'ip_reassign', name: i.name, ...ref, ipId: elsewhere.id, address: cidr, current: where,
+            from: { deviceId: otherDev.id, deviceName: otherDev.name, interfaceId: elsewhere.assigned_object_id, interfaceName: elsewhere.assigned_object?.name || null },
+            fromRead: readHosts.has(otherDev.id) });
+        }
         continue;
       }
       const free = found.find((a) => !a.assigned_object_id);
@@ -174,7 +194,8 @@ function compareInterfaces({ facts, nb, owners, ifacesByDevice, ipsByHost }) {
     matched,
     create: count('create'),
     update: count('update'),
-    ips: items.filter((x) => x.kind.startsWith('ip_')).length,
+    ips: items.filter((x) => x.kind.startsWith('ip_') && x.kind !== 'ip_reassign').length,
+    reassign: count('ip_reassign'),
     notSeen,
     skipped,
     items

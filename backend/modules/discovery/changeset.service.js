@@ -48,7 +48,7 @@ function updatePolicies(body = {}) {
     for (const [k, v] of Object.entries(body.policies)) {
       if (!POLICY_KEYS.includes(k)) throw new DiscoveryError(`Unknown policy "${k}"`);
       if (!['auto', 'approve', 'ignore'].includes(v)) throw new DiscoveryError(`Policy "${k}" must be auto, approve or ignore`);
-      if (v === 'auto' && NEVER_AUTO.has(k)) throw new DiscoveryError(`Policy "${k}" deletes cables and cannot be automatic`);
+      if (v === 'auto' && NEVER_AUTO.has(k)) throw new DiscoveryError(`Policy "${k}" ${k === 'ip_reassign' ? 'takes IP addresses away from other devices' : 'deletes cables'} and cannot be automatic`);
     }
     setSetting('discovery_policies', JSON.stringify(normalizePolicies({ ...getPolicies().policies, ...body.policies })));
   }
@@ -401,6 +401,27 @@ async function applyPhase3(c, cur, next, ctx) {
     if (c.kind === 'ip.move' && was !== cur) throw new Stale(`${ip.address} is now on ${was || 'nothing'}`);
     await nbWrite(`/ipam/ip-addresses/${ip.id}/`, 'PATCH', assign);
     return `${ip.address} ${was ? `moved from ${was}` : 'assigned'} to ${device.name} ${iface.name}`;
+  }
+  if (c.kind === 'ip.reassign') {
+    if (ip.assigned_object_id === iface.id) return 'already assigned';
+    const from = next.from || {};
+    if (ip.assigned_object_type !== 'dcim.interface' || Number(ip.assigned_object_id) !== Number(from.interfaceId)) {
+      throw new Stale(`${ip.address} is now on ${ip.assigned_object?.device?.name || ''} ${ip.assigned_object?.name || 'nothing'}`.replace(/\s+/g, ' ').trim());
+    }
+    // NetBox refuses to move an address that is the primary / OOB IP of its device: clear that first
+    const notes = [];
+    const owner = await nbGet(`/dcim/devices/${from.deviceId}/`);
+    const clear = {};
+    for (const f of ['primary_ip4', 'primary_ip', 'oob_ip']) {
+      const ref = owner?.[f];
+      if (ref && Number(ref.id ?? ref) === Number(ip.id)) clear[f === 'primary_ip' ? 'primary_ip4' : f] = null;
+    }
+    if (Object.keys(clear).length) {
+      await nbWrite(`/dcim/devices/${owner.id}/`, 'PATCH', clear);
+      notes.push(`cleared ${Object.keys(clear).map((f) => (f === 'oob_ip' ? 'OOB IP' : 'primary IPv4')).join(' and ')} of ${owner.name}`);
+    }
+    await nbWrite(`/ipam/ip-addresses/${ip.id}/`, 'PATCH', assign);
+    return `${ip.address} moved from ${from.deviceName} ${from.interfaceName || ''}`.trim() + ` to ${device.name} ${iface.name}${notes.length ? ` (${notes.join('; ')})` : ''}`;
   }
   if (c.kind === 'ip.update') {
     if (ip.address === next.address) return 'already set';

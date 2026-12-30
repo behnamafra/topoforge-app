@@ -1,5 +1,16 @@
 # Changelog
 
+## 8.3.0 - 2026-12-30
+
+### Added
+- Device Discovery: "Reassign IP from another device". An address the device reports but NetBox has
+  on another device is moved to the right interface after approval (never automatic); the primary /
+  OOB IP of the old device is cleared first when needed.
+
+### Changed
+- Addresses reported by two devices in the same run are shown as ip_duplicate (fix the network);
+  shared roles (anycast, VIP, VRRP, HSRP, GLBP, CARP), VM interfaces and FHRP groups are left alone.
+
 ## 8.2.0 - 2026-12-30
 
 ### Added

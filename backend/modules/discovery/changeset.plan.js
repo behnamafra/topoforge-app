@@ -26,13 +26,15 @@ const KINDS = {
   'ip.assign': { order: 91, policy: 'ip', label: 'Assign IP address' },
   'ip.move': { order: 92, policy: 'ip', label: 'Move IP address' },
   'ip.update': { order: 93, policy: 'ip', label: 'Change IP prefix length' },
+  // 8.3.0: an IP that NetBox has on another device (old device, replaced box, typo)
+  'ip.reassign': { order: 94, policy: 'ip_reassign', label: 'Reassign IP from another device' },
   // Phase 4 (interfaces must exist first; replacements free their ports before new cables)
   'cable.replace': { order: 95, policy: 'cable_replace', label: 'Replace cable' },
   'cable.create': { order: 96, policy: 'cable_create', label: 'Create cable' }
 };
 
 const POLICY_KEYS = ['os_version', 'serial', 'device_type', 'members', 'fex', 'link',
-  'vlan', 'iface_create', 'iface_description', 'iface_attrs', 'iface_lag', 'iface_vlan', 'ip',
+  'vlan', 'iface_create', 'iface_description', 'iface_attrs', 'iface_lag', 'iface_vlan', 'ip', 'ip_reassign',
   'cable_create', 'cable_replace'];
 const POLICY_VALUES = ['auto', 'approve', 'ignore'];
 // Decided 2026-12-14: OS version automatic; serial, model and new members need approval.
@@ -40,11 +42,12 @@ const DEFAULT_POLICIES = {
   os_version: 'auto', serial: 'approve', device_type: 'approve', members: 'approve', fex: 'approve', link: 'approve',
   // Phase 3 (decided 2026-12-14: new interfaces and descriptions need approval; device is the source)
   vlan: 'approve', iface_create: 'approve', iface_description: 'approve', iface_attrs: 'approve', iface_lag: 'approve', iface_vlan: 'approve', ip: 'approve',
+  ip_reassign: 'approve', // 8.3.0: takes the address away from another device, never automatic
   // Phase 4 (decided 2026-12-14: new cables and replacements need approval)
   cable_create: 'approve', cable_replace: 'approve'
 };
-// Deleting a cable is never automatic
-const NEVER_AUTO = new Set(['cable_replace']);
+// Deleting a cable and taking an IP away from another device are never automatic
+const NEVER_AUTO = new Set(['cable_replace', 'ip_reassign']);
 const MAX_CHANGES = Number(process.env.TOPOFORGE_CHANGESET_MAX) || 500; // changes per set (env for tests and very large networks)
 
 function normalizePolicies(input = {}) {
@@ -223,9 +226,11 @@ function planChanges(rows, policies, vlanSites = {}) {
           push(row, it.kind === 'ip_assign' ? 'ip.assign' : 'ip.move', it.name, it.current, { ...ref, ipId: it.ipId, address: it.address }, shown(it));
         } else if (it.kind === 'ip_update') {
           push(row, 'ip.update', it.name, it.current, { ...ref, ipId: it.ipId, address: it.address }, shown(it));
+        } else if (it.kind === 'ip_reassign') {
+          push(row, 'ip.reassign', it.name, it.current, { ...ref, ipId: it.ipId, address: it.address, from: it.from, fromRead: it.fromRead }, shown(it));
         }
       }
-      for (const x of ifc.skipped.filter((k) => k.code === 'ip_conflict')) skip(row, 'ip_conflict', `${x.name}: ${x.reason}`);
+      for (const x of ifc.skipped.filter((k) => ['ip_conflict', 'ip_duplicate'].includes(k.code))) skip(row, x.code, `${x.name}: ${x.reason}`);
     }
 
     // ---- Phase 4: cables from LLDP/CDP

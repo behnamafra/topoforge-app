@@ -19,11 +19,12 @@ const POLICY_LABELS = {
   iface_lag: 'LAG membership',
   iface_vlan: 'Access / trunk VLANs',
   ip: 'IP addresses',
+  ip_reassign: 'Reassign IPs from other devices',
   cable_create: 'New cables (LLDP/CDP)',
   cable_replace: 'Replace cables (deletes the old one)'
 };
-// deleting cables is never automatic (server enforces it too)
-const NEVER_AUTO = new Set(['cable_replace']);
+// deleting cables and taking IPs from other devices are never automatic (server enforces it too)
+const NEVER_AUTO = new Set(['cable_replace', 'ip_reassign']);
 const STATUS_CLS = {
   pending: 'bg-neutral-700/40 border-neutral-600 text-neutral-300',
   approved: 'bg-sky-500/15 border-sky-500/40 text-sky-300',
@@ -78,6 +79,8 @@ function proposedText(c) {
     case 'ip.move':
     case 'ip.update':
       return `${p.address} on ${p.interface}`;
+    case 'ip.reassign':
+      return `${p.address}: ${p.from?.deviceName || '?'} ${p.from?.interfaceName || ''} → ${p.deviceName} ${p.interface}${p.fromRead === false ? ' · old device not read in this run' : ''}`;
     case 'cable.create':
     case 'cable.replace':
       return `${p.a.deviceName}:${p.a.ifaceName} ↔ ${p.b.deviceName}:${p.b.ifaceName} (${String(p.protocol || '').toUpperCase()})`;
@@ -139,7 +142,7 @@ function PolicyPanel({ onToast }) {
             ))}
           </div>
           <p className="text-[10px] text-neutral-500">
-            Automatic changes are pre-approved but still written only when you press Apply. Hostname, platform and serial conflicts are never changed. The only deletion is an approved cable replacement; patch-panel cabling is never touched.
+            Automatic changes are pre-approved but still written only when you press Apply. Hostname, platform and serial conflicts are never changed. The only deletion is an approved cable replacement; patch-panel cabling is never touched. Reassigning an IP from another device always needs approval (it also clears that device's primary / OOB IP when it was that address).
           </p>
         </div>
       )}
