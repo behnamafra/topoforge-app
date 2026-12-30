@@ -308,16 +308,19 @@ function importTargetsFromSite(siteId, defaults = {}) {
 
 // ---------------------------------------------------------------- jobs
 // Phase 1 registers a hook to close inventory runs when their last job ends (avoids a require cycle)
-let jobsFinishedHook = null;
+// Phase 6: several listeners (inventory runs, alerts)
+const jobsFinishedHooks = [];
 function onJobsFinished(fn) {
-  jobsFinishedHook = fn;
+  jobsFinishedHooks.push(fn);
 }
 function notifyFinished(jobIds) {
-  if (!jobsFinishedHook || !jobIds.length) return;
-  try {
-    jobsFinishedHook(jobIds);
-  } catch (err) {
-    console.error('[Discovery] job-finished hook failed:', err.message);
+  if (!jobIds.length) return;
+  for (const hook of jobsFinishedHooks) {
+    try {
+      hook(jobIds);
+    } catch (err) {
+      console.error('[Discovery] job-finished hook failed:', err.message);
+    }
   }
 }
 

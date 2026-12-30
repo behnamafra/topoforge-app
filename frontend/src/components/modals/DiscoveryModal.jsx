@@ -22,12 +22,16 @@ import {
   Check,
   Wand2,
   ChevronDown,
-  ChevronRight
+  ChevronRight,
+  CalendarClock,
+  Bell
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import InventoryTab from './InventoryTab';
 import ChangesTab from './ChangesTab';
 import NewDevicesTab from './NewDevicesTab';
+import SchedulesTab from './SchedulesTab';
+import AlertsTab from './AlertsTab';
 
 const KIND_LABELS = { ssh: 'SSH', snmp_v2c: 'SNMP v2c', snmp_v3: 'SNMP v3', api_token: 'API token' };
 const DRIVER_LABELS = {
@@ -741,6 +745,7 @@ export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, i
   const [credentials, setCredentials] = useState([]);
   const [targets, setTargets] = useState([]);
   const [status, setStatus] = useState(null);
+  const [alertSum, setAlertSum] = useState(null);
 
   const reload = useCallback(async () => {
     try {
@@ -756,8 +761,17 @@ export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, i
   useEffect(() => {
     if (!isOpen) return undefined;
     reload();
-    const id = setInterval(() => api('/status').then(setStatus).catch(() => {}), 10000);
-    return () => clearInterval(id);
+    const sum = () => api('/alerts/summary').then(setAlertSum).catch(() => {});
+    sum();
+    const id = setInterval(() => {
+      api('/status').then(setStatus).catch(() => {});
+      sum();
+    }, 10000);
+    window.addEventListener('topoforge:alerts', sum);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener('topoforge:alerts', sum);
+    };
   }, [isOpen, reload]);
 
   if (!isOpen) return null;
@@ -794,7 +808,9 @@ export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, i
             ['credentials', `Credentials (${credentials.length})`, KeyRound],
             ['inventory', 'Inventory', ClipboardList],
             ['changes', 'Changes', GitPullRequestArrow],
-            ['newdevices', 'New devices', PackagePlus]
+            ['newdevices', 'New devices', PackagePlus],
+            ['schedules', 'Schedules', CalendarClock],
+            ['alerts', `Alerts${alertSum?.open ? ` (${alertSum.open})` : ''}`, Bell]
           ].map(([key, label, Icon]) => (
             <button
               key={key}
@@ -826,6 +842,8 @@ export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, i
             />
           )}
           {tab === 'changes' && <ChangesTab onToast={onToast} focusId={focusChangeset} />}
+          {tab === 'schedules' && <SchedulesTab onToast={onToast} />}
+          {tab === 'alerts' && <AlertsTab onToast={onToast} onGo={setTab} />}
           {tab === 'newdevices' && (
             <NewDevicesTab
               credentials={credentials}

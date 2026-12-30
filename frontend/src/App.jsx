@@ -1886,6 +1886,10 @@ export default function App() {
           await topology.syncActiveSiteWithNetbox();
           undoRedo.clearSiteHistory(activeSiteId);
         }}
+        onOpenAlerts={() => {
+          setDiscoveryTab((t) => ({ tab: 'alerts', key: t.key + 1 }));
+          setDiscoveryModalOpen(true);
+        }}
         onCopyDeepLink={handleCopyDeepLink}
         onOpenQuickSearch={() => setShowQuickSearch(true)}
         onOpenMultiSiteOverview={() => setShowMultiSiteOverview(true)}

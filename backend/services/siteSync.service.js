@@ -15,7 +15,7 @@ db.exec(`
     lastOkAt INTEGER,        -- last attempt that worked
     ok INTEGER,
     error TEXT DEFAULT '',
-    trigger TEXT DEFAULT '', -- auto | manual | device | read
+    trigger TEXT DEFAULT '', -- auto | manual | device | read | schedule
     byUser TEXT DEFAULT '',
     device TEXT DEFAULT '',  -- device name for device-started syncs
     durationMs INTEGER,
@@ -96,8 +96,8 @@ function recentForActivity() {
   return db
     .prepare(
       `SELECT s.*, sites.name AS siteName FROM site_sync_status s LEFT JOIN sites ON sites.id = s.siteId
-       WHERE (s.runningSince IS NOT NULL AND s.trigger NOT IN ('auto', 'read'))
-          OR (s.lastAt >= ? AND (s.trigger NOT IN ('auto', 'read') OR s.ok = 0))`
+       WHERE (s.runningSince IS NOT NULL AND s.trigger NOT IN ('auto', 'read', 'schedule'))
+          OR (s.lastAt >= ? AND (s.trigger NOT IN ('auto', 'read', 'schedule') OR s.ok = 0))`
     )
     .all(since)
     .map((r) => ({ ...toPublic(r), siteName: r.siteName || r.siteId }));

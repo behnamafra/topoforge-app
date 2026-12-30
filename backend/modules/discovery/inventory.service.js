@@ -71,8 +71,19 @@ function onJobFinished(jobId) {
   for (const r of db.prepare('SELECT run_id FROM discovery_run_jobs WHERE job_id = ?').all(jobId)) finishRunIfComplete(r.run_id);
 }
 
+// Phase 6: with schedules there are many more runs: keep the newest RUNS_KEEP, everything newer than
+// the history setting (at most RUNS_MAX), anything running, and runs a change set still works on
+const RUNS_MAX = 2000;
 function pruneRuns() {
-  const old = db.prepare('SELECT id FROM discovery_runs ORDER BY created_at DESC LIMIT -1 OFFSET ?').all(RUNS_KEEP);
+  const { historyDays } = require('./automation.settings').getAutomation();
+  const since = now() - historyDays * 24 * 3600 * 1000;
+  const old = db
+    .prepare(
+      `SELECT id FROM (SELECT id, created_at, status, ROW_NUMBER() OVER (ORDER BY created_at DESC) AS n FROM discovery_runs)
+       WHERE n > ? AND (created_at < ? OR n > ?) AND status != 'running'
+         AND id NOT IN (SELECT run_id FROM discovery_changesets WHERE status IN ('draft', 'applying', 'partial') AND run_id IS NOT NULL)`
+    )
+    .all(RUNS_KEEP, since, RUNS_MAX);
   const del = db.transaction((ids) => {
     for (const { id } of ids) {
       db.prepare('DELETE FROM discovery_run_jobs WHERE run_id = ?').run(id);
@@ -483,4 +494,4 @@ function reportToCsv(report) {
 
 svc.onJobsFinished((jobIds) => jobIds.forEach(onJobFinished));
 
-module.exports = { startRun, getRun, listRuns, cancelRun, buildReport, reportToCsv, onJobFinished, finishRunIfComplete, csvCell };
+module.exports = { startRun, getRun, listRuns, cancelRun, buildReport, reportToCsv, onJobFinished, finishRunIfComplete, csvCell, pruneRuns };

@@ -9,6 +9,13 @@ const newdev = require('./newdevices.service');
 const applyJobs = require('./applyjobs.service');
 const credrules = require('./credrules.service');
 const devicesync = require('./devicesync.service');
+const schedules = require('./schedule.service');
+const alerts = require('./alerts.service');
+const automation = require('./automation.settings');
+
+// Phase 6: the schedule clock and the alert checks run in the backend
+schedules.start();
+alerts.start();
 
 // ------------------------------------------------------------------ admin API (/api/discovery)
 const router = express.Router();
@@ -110,9 +117,31 @@ router.get('/activity', wrap(() => {
     sweeps: newdev.listSweeps(5).filter((s) => recent(s.status, s.finishedAt || s.createdAt)),
     deviceReads: devicesync.list(10).filter((d) => recent(['reading', 'applying', 'refreshing'].includes(d.status) ? 'running' : d.status, d.finishedAt || d.updatedAt)),
     siteSyncs: require('../../services/siteSync.service').recentForActivity(),
+    scheduleRuns: schedules.recentRuns(),
     at: Date.now()
   };
 }));
+
+// ---- Phase 6: schedules, alerts, automation settings
+router.get('/schedules', wrap(() => schedules.list()));
+router.put('/schedules/:siteId', wrap((req) => schedules.update(req.params.siteId, req.body || {}, req.user?.username)));
+router.post('/schedules/:siteId/run', wrap((req) => schedules.runSite(req.params.siteId, 'manual', req.user?.username)));
+router.get('/schedules/:siteId/history', wrap((req) => schedules.history(req.params.siteId, req.query.limit)));
+router.get('/automation', wrap(() => automation.getAutomation()));
+router.put('/automation', wrap((req) => {
+  const out = automation.updateAutomation(req.body || {});
+  alerts.checkStale();
+  return out;
+}));
+router.get('/alerts', wrap((req) => alerts.list({ status: req.query.status || 'active', limit: req.query.limit })));
+router.get('/alerts/summary', wrap(() => alerts.summary()));
+router.post('/alerts/ack-all', wrap((req) => alerts.ackAll(req.user?.username)));
+router.post('/alerts/check', wrap(() => {
+  alerts.checkStale();
+  alerts.checkNewDevices();
+  return alerts.summary();
+}));
+router.post('/alerts/:id/ack', wrap((req) => alerts.ack(req.params.id, req.user?.username)));
 
 // 8.4.0: "Read device now" from the topology
 router.post('/device-reads', wrap((req) => devicesync.start(req.body?.nodeId, { username: req.user?.username, role: req.user?.role, ip: req.ip })));

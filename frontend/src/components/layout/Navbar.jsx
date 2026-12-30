@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import AlertsBell from './AlertsBell';
 import {
   Network,
   PanelLeft,
@@ -47,6 +48,7 @@ export default function Navbar({
   netboxSyncing,
   onOpenNetbox,
   onSyncNetbox,
+  onOpenAlerts,
   zabbixData,
   onOpenZabbix,
   onCopyDeepLink,
@@ -244,6 +246,9 @@ export default function Navbar({
 
       {/* Right: Quick Search, NetBox & Share, Unified Export/Import & User Profile */}
       <div className="flex items-center gap-2 shrink-0">
+        {/* Phase 6: Device Discovery alerts */}
+        {isAdmin && onOpenAlerts && <AlertsBell onOpen={onOpenAlerts} />}
+
         {/* Quick Search (Ctrl+K) */}
         <button
           onClick={onOpenQuickSearch}

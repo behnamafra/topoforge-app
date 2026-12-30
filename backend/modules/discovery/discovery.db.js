@@ -247,6 +247,69 @@ db.prepare(
   "UPDATE discovery_device_syncs SET status = 'failed', error = 'TopoForge restarted during the read', finished_at = ? WHERE status IN ('reading', 'applying', 'refreshing')"
 ).run(Date.now());
 
+// Phase 6: site schedules, their runs, and alerts
+db.exec(`
+  CREATE TABLE IF NOT EXISTS discovery_schedules (
+    site_id TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 0,
+    mode TEXT NOT NULL DEFAULT 'daily' CHECK (mode IN ('daily', 'weekly', 'interval')),
+    time TEXT NOT NULL DEFAULT '02:00',      -- HH:MM, server time zone
+    weekdays TEXT NOT NULL DEFAULT '[]',      -- JSON [0..6], 0 = Sunday
+    interval_hours INTEGER NOT NULL DEFAULT 24,
+    write_auto INTEGER NOT NULL DEFAULT 1,    -- write the "Automatic" changes to NetBox after the run
+    next_run_at INTEGER,
+    last_run_at INTEGER,
+    updated_by TEXT DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS discovery_schedule_runs (
+    id TEXT PRIMARY KEY,
+    site_id TEXT NOT NULL,
+    run_id TEXT,
+    changeset_id TEXT,
+    trigger TEXT NOT NULL DEFAULT 'schedule',   -- schedule | catch-up | manual
+    status TEXT NOT NULL CHECK (status IN ('reading', 'applying', 'refreshing', 'done', 'failed', 'skipped')),
+    step_message TEXT DEFAULT '',
+    targets INTEGER NOT NULL DEFAULT 0,
+    read_ok INTEGER NOT NULL DEFAULT 0,
+    read_failed INTEGER NOT NULL DEFAULT 0,
+    applied INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    to_review INTEGER NOT NULL DEFAULT 0,
+    warn TEXT DEFAULT '',
+    error TEXT DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    finished_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_discovery_schedule_runs_site ON discovery_schedule_runs(site_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS discovery_alerts (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL,                          -- one open alert per key (kind:object)
+    kind TEXT NOT NULL,                         -- read_failed | stale | review | new_devices | schedule
+    severity TEXT NOT NULL CHECK (severity IN ('error', 'warning', 'info')),
+    site_id TEXT,
+    target_id TEXT,
+    title TEXT NOT NULL,
+    detail TEXT DEFAULT '',
+    count INTEGER NOT NULL DEFAULT 1,
+    first_at INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    acked_at INTEGER,
+    acked_by TEXT DEFAULT '',
+    acked_count INTEGER,
+    resolved_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_discovery_alerts_key ON discovery_alerts(key, resolved_at);
+  CREATE INDEX IF NOT EXISTS idx_discovery_alerts_last ON discovery_alerts(last_at);
+`);
+db.prepare(
+  "UPDATE discovery_schedule_runs SET status = 'failed', error = 'TopoForge restarted during the scheduled run', finished_at = ? WHERE status IN ('reading', 'applying', 'refreshing')"
+).run(Date.now());
+
 // a crash or restart during apply leaves 'applying': nothing is running any more
 db.prepare("UPDATE discovery_changesets SET status = 'partial' WHERE status = 'applying'").run();
 

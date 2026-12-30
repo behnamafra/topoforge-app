@@ -1,5 +1,18 @@
 # Changelog
 
+## 9.0.0 - 2026-12-30
+
+### Added
+- Device Discovery Phase 6: a schedule per site (daily, weekly, every N hours). A scheduled run reads
+  the site, writes the Automatic changes to NetBox, leaves the rest for review and updates the topology.
+- Alerts inside TopoForge (Device Discovery > Alerts, bell in the top bar): devices that could not be
+  read, stale devices (default 30 days), schedules that could not run or write, changes to review, new
+  devices. They close by themselves when the cause is gone.
+- Retention settings: resolved alerts, runs, jobs and history.
+
+### Changed
+- Inventory runs are kept by age (history setting) instead of only the 30 newest.
+
 ## 8.4.0 - 2026-12-30
 
 ### Added

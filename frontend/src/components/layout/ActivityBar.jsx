@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Loader2, CheckCircle2, AlertTriangle, X, ChevronDown, ChevronUp, Upload, ClipboardList, Radar, ScanLine, RefreshCw } from 'lucide-react';
+import { Activity, Loader2, CheckCircle2, AlertTriangle, X, ChevronDown, ChevronUp, Upload, ClipboardList, Radar, ScanLine, RefreshCw, CalendarClock } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { summaryText } from '../canvas/SiteSyncStatus';
 
@@ -82,6 +82,25 @@ function toItems(a) {
       at: d.finishedAt || d.updatedAt
     });
   }
+  for (const s of a.scheduleRuns || []) {
+    const active = ['reading', 'applying', 'refreshing'].includes(s.status);
+    const parts = [`${s.readOk}/${s.targets} read`];
+    if (s.readFailed) parts.push(`${s.readFailed} failed`);
+    if (s.applied) parts.push(`${s.applied} written to NetBox`);
+    if (s.toReview) parts.push(`${s.toReview} to review`);
+    items.push({
+      id: `sched:${s.id}`,
+      tab: 'schedules',
+      icon: CalendarClock,
+      active,
+      ok: s.status === 'done' && !s.warn && !s.readFailed,
+      title: `Scheduled read · ${s.siteName}`,
+      detail: active ? s.message : ['failed', 'skipped'].includes(s.status) ? s.error : [parts.join(' · '), s.warn].filter(Boolean).join(' · '),
+      warn: ['failed', 'skipped'].includes(s.status) || Boolean(s.warn) || s.readFailed > 0,
+      pct: active && s.targets && s.status === 'reading' ? Math.round(((s.readOk + s.readFailed) / s.targets) * 100) : null,
+      at: s.finishedAt || s.createdAt
+    });
+  }
   for (const s of a.siteSyncs || []) {
     items.push({
       id: `site:${s.siteId}:${s.lastAt || s.runningSince}`,
@@ -104,10 +123,12 @@ function finishedNow(prev, next) {
   if (!prev) return false;
   const wasActive = new Set([
     ...(prev.deviceReads || []).filter((d) => ['reading', 'applying', 'refreshing'].includes(d.status)).map((d) => `r:${d.id}`),
-    ...(prev.siteSyncs || []).filter((s) => s.running).map((s) => `s:${s.siteId}`)
+    ...(prev.siteSyncs || []).filter((s) => s.running).map((s) => `s:${s.siteId}`),
+    ...(prev.scheduleRuns || []).filter((s) => ['reading', 'applying', 'refreshing'].includes(s.status)).map((s) => `c:${s.id}`)
   ]);
   if (!wasActive.size) return false;
   return (next.deviceReads || []).some((d) => wasActive.has(`r:${d.id}`) && !['reading', 'applying', 'refreshing'].includes(d.status))
+    || (next.scheduleRuns || []).some((s) => wasActive.has(`c:${s.id}`) && !['reading', 'applying', 'refreshing'].includes(s.status))
     || (next.siteSyncs || []).some((s) => wasActive.has(`s:${s.siteId}`) && !s.running)
     || [...wasActive].some((k) => k.startsWith('s:') && !(next.siteSyncs || []).some((s) => `s:${s.siteId}` === k));
 }

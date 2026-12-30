@@ -21,6 +21,7 @@ const how = (st) => {
     case 'manual': return st.by ? `Sync by ${st.by}` : 'Sync';
     case 'device': return `Refresh of ${st.device || 'a device'}${st.by ? ` by ${st.by}` : ''}`;
     case 'read': return `after reading ${st.device || 'a device'}`;
+    case 'schedule': return 'after the scheduled read';
     default: return '';
   }
 };

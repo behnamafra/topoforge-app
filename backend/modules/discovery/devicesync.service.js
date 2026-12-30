@@ -14,13 +14,13 @@ const { db } = require('./discovery.db');
 const svc = require('./discovery.service');
 const inventory = require('./inventory.service');
 const { DiscoveryError } = svc;
+const { inNetboxStep, applyAutomatic } = require('./autoapply.service');
 
 const now = () => Date.now();
 const KEEP = 50;
 const READ_TIMEOUT_MS = Number(process.env.TOPOFORGE_DEVICE_READ_TIMEOUT_MS) || 15 * 60 * 1000;
 const POLL_MS = Number(process.env.TOPOFORGE_DEVICE_READ_POLL_MS) || 1000;
 const ACTIVE = ['reading', 'applying', 'refreshing'];
-let netboxStep = Promise.resolve(); // one NetBox step at a time: change sets of two reads must not replace each other
 
 const host = (ip) => String(ip || '').split('/')[0].trim();
 
@@ -120,38 +120,11 @@ async function waitForRun(runId) {
   }
 }
 
-function inNetboxStep(fn) {
-  const p = netboxStep.catch(() => {}).then(fn);
-  netboxStep = p.catch(() => {});
-  return p;
-}
-
 async function writeToNetbox(id, row, user) {
-  const changesets = require('./changeset.service');
-  const applyJobs = require('./applyjobs.service');
-  const { writeEnabled } = changesets.getPolicies();
-  if (applyJobs.runningJob()) return { warn: 'An apply is running in Changes: nothing written to NetBox for this read' };
-  const open = db.prepare("SELECT id FROM discovery_changesets WHERE status IN ('draft', 'applying')").get();
-  if (open) return { warn: 'A change set is open in Changes (review or discard it first): nothing written to NetBox for this read' };
-
   set(id, { status: 'applying', step_message: 'Comparing with NetBox…' });
-  const cs = await changesets.createChangeset(row.run_id, user.username);
-  const approved = cs.changes.filter((c) => c.status === 'approved').length;
-  const pending = cs.changes.filter((c) => c.status === 'pending').length;
-  set(id, { changeset_id: cs.id });
-  if (!cs.changes.length) {
-    changesets.discard(cs.id);
-    return { applied: 0, toReview: 0, changesetId: null };
-  }
-  if (!approved) return { applied: 0, toReview: pending };
-  if (!writeEnabled) return { applied: 0, toReview: pending + approved, warn: 'Writing to NetBox is off (Changes tab): nothing written' };
-  set(id, { step_message: `Writing ${approved} automatic change(s) to NetBox…` });
-  const res = await changesets.applyChangeset(cs.id, user, {
-    onProgress: ({ done, total }) => set(id, { step_message: `Writing to NetBox ${done}/${total}…` })
-  });
-  const applied = res.changes.filter((c) => c.status === 'applied').length;
-  const failed = res.changes.filter((c) => ['failed', 'stale'].includes(c.status)).length;
-  return { applied, failed, toReview: pending, warn: res.stoppedBy ? `NetBox: ${res.stoppedBy}` : '' };
+  const out = await applyAutomatic(row.run_id, user, { onStep: (m) => set(id, { step_message: m }) });
+  if (out.changesetId) set(id, { changeset_id: out.changesetId });
+  return out;
 }
 
 async function runSync(id, user) {
