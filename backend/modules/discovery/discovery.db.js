@@ -219,6 +219,34 @@ db.prepare(
   "UPDATE discovery_apply_jobs SET status = 'stopped', message = 'TopoForge restarted during the apply; press Apply to go on (approved changes are kept)', finished_at = ? WHERE status = 'running'"
 ).run(Date.now());
 
+// 8.4.0: "Read device now" from the topology (read -> automatic changes to NetBox -> topology refresh)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS discovery_device_syncs (
+    id TEXT PRIMARY KEY,
+    node_id TEXT,
+    node_name TEXT DEFAULT '',
+    site_id TEXT,
+    target_id TEXT,
+    run_id TEXT,
+    changeset_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('reading', 'applying', 'refreshing', 'done', 'failed')),
+    step_message TEXT DEFAULT '',
+    applied INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    to_review INTEGER NOT NULL DEFAULT 0,
+    warn TEXT DEFAULT '',
+    error TEXT DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    finished_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_discovery_device_syncs_created ON discovery_device_syncs(created_at);
+`);
+db.prepare(
+  "UPDATE discovery_device_syncs SET status = 'failed', error = 'TopoForge restarted during the read', finished_at = ? WHERE status IN ('reading', 'applying', 'refreshing')"
+).run(Date.now());
+
 // a crash or restart during apply leaves 'applying': nothing is running any more
 db.prepare("UPDATE discovery_changesets SET status = 'partial' WHERE status = 'applying'").run();
 

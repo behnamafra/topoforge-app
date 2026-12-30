@@ -20,7 +20,7 @@ import WebSshModal from './components/modals/WebSshModal';
 import AuditLogModal from './components/modals/AuditLogModal';
 import ZabbixModal from './components/modals/ZabbixModal';
 import DiscoveryModal from './components/modals/DiscoveryModal';
-import ActivityBar from './components/layout/ActivityBar';
+import ActivityBar, { pokeActivity } from './components/layout/ActivityBar';
 import WebSshSettingsModal from './components/modals/WebSshSettingsModal';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
@@ -995,6 +995,9 @@ export default function App() {
     if (e.button === 1 || isSpacePressed || mode === 'pan') return;
     e.stopPropagation();
     setSelectedLinkId(null);
+    // 8.4.0: the right button opens the device menu; it must not start a drag (the pointer capture
+    // sent the contextmenu event to the canvas, so the menu did not always open)
+    if (e.button === 2) return;
 
     if (mode === 'link' || mode === 'port-channel') {
       const linkType = mode === 'port-channel' ? 'port-channel' : 'standard';
@@ -1290,6 +1293,19 @@ export default function App() {
   const [zabbixModalOpen, setZabbixModalOpen] = useState(false);
   const [discoveryModalOpen, setDiscoveryModalOpen] = useState(false);
   const [discoveryTab, setDiscoveryTab] = useState({ tab: null, key: 0 });
+
+  // 8.4.0: right-click > "Read device now": collector read -> automatic NetBox changes -> topology update
+  const handleReadDevice = useCallback(async (node) => {
+    try {
+      const r = await apiFetch('/discovery/device-reads', { method: 'POST', body: JSON.stringify({ nodeId: node.id }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+      showToast(d.already ? `"${node.name}" is already being read (see Activity)` : `Reading "${node.name}"… progress in Activity, bottom right`);
+      pokeActivity();
+    } catch (err) {
+      showToast(`Read device: ${err.message}`);
+    }
+  }, [showToast]);
   const [webSshSettingsOpen, setWebSshSettingsOpen] = useState(false);
   const [webSshAllowed, setWebSshAllowed] = useState(false);
   const [zabbixData, setZabbixData] = useState(null);
@@ -2053,6 +2069,17 @@ export default function App() {
           onOpenWebSsh={webSshAllowed ? handleOpenWebSsh : undefined}
           onQuickUpdateLink={handleQuickUpdateLink}
           showToast={showToast}
+          activeSite={activeSite}
+          netboxSyncing={netboxSyncing}
+          onSyncSite={isAdmin ? async () => {
+            await topology.syncActiveSiteWithNetbox();
+            undoRedo.clearSiteHistory(activeSiteId);
+          } : undefined}
+          onReadDevice={isAdmin ? handleReadDevice : undefined}
+          onRefreshDevice={isAdmin ? async (node) => {
+            await topology.refreshNodeFromNetbox(node);
+            undoRedo.clearSiteHistory(node.siteId);
+          } : undefined}
           pingStatuses={pingStatuses}
           pingSummary={pingSummary}
           pingConfig={pingConfig}

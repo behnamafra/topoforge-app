@@ -7,6 +7,7 @@ import AnnotationsLayer from './AnnotationsLayer';
 import FloatingCanvasControls from './FloatingCanvasControls';
 import CanvasContextMenu from './CanvasContextMenu';
 import PingBandwidthWidget from './PingBandwidthWidget';
+import SiteSyncStatus from './SiteSyncStatus';
 
 export default function TopologyCanvas({
   canvasWrapperRef,
@@ -89,7 +90,12 @@ export default function TopologyCanvas({
   onRunPingNow,
   onUpdatePingConfig,
   zabbixStatuses = {},
-  onClearSelections
+  onClearSelections,
+  activeSite = null,
+  netboxSyncing = false,
+  onSyncSite,
+  onReadDevice,
+  onRefreshDevice
 }) {
   const [contextMenu, setContextMenu] = useState(null);
   const totalSelectedCount = selectedNodeIds.length + selectedZoneIds.length + selectedAnnotationIds.length;
@@ -265,6 +271,10 @@ export default function TopologyCanvas({
                 />
               );
             })()}
+        </div>
+        {/* 8.4.0: last topology update of this site (inside the canvas, under the sidebar's right edge) */}
+        <div onPointerDown={(e) => e.stopPropagation()}>
+          <SiteSyncStatus site={activeSite} isAdmin={isAdmin} syncing={netboxSyncing} onSyncNow={onSyncSite} />
         </div>
       </main>
 
@@ -445,6 +455,8 @@ export default function TopologyCanvas({
         onEditNode={onNodeDoubleClick}
         onDuplicateNode={onDuplicateNode}
         onOpenWebSsh={onOpenWebSsh}
+        onReadDevice={onReadDevice}
+        onRefreshDevice={onRefreshDevice}
         onDeleteNode={onDeleteNode}
         onEditLink={onEditLink}
         onQuickUpdateLink={onQuickUpdateLink}

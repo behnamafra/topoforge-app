@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, Loader2, CheckCircle2, AlertTriangle, X, ChevronDown, ChevronUp, Upload, ClipboardList, Radar } from 'lucide-react';
+import { Activity, Loader2, CheckCircle2, AlertTriangle, X, ChevronDown, ChevronUp, Upload, ClipboardList, Radar, ScanLine, RefreshCw } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { summaryText } from '../canvas/SiteSyncStatus';
 
 // 8.1.0: what is running in Device Discovery (inventory runs, applies to NetBox, subnet sweeps),
 // shown at the bottom of the page whatever window is open. Finished items stay 15 minutes.
+// 8.4.0: also "Read device now" and site syncs from NetBox (manual ones, and automatic ones that failed).
 
 const ACTIVE = new Set(['running', 'queued']);
 const fmtAgo = (ts) => {
@@ -60,7 +62,54 @@ function toItems(a) {
       at: s.finishedAt || s.createdAt
     });
   }
+  for (const d of a.deviceReads || []) {
+    const active = ['reading', 'applying', 'refreshing'].includes(d.status);
+    const parts = [];
+    if (d.applied) parts.push(`${d.applied} written to NetBox`);
+    if (d.failed) parts.push(`${d.failed} failed`);
+    if (d.toReview) parts.push(`${d.toReview} to review in Changes`);
+    if (!parts.length && d.status === 'done' && !d.warn) parts.push('NetBox already matches');
+    items.push({
+      id: `read:${d.id}`,
+      tab: d.toReview || d.failed ? 'changes' : 'inventory',
+      icon: ScanLine,
+      active,
+      ok: d.status === 'done' && !d.warn && !d.failed,
+      title: `Read device · ${d.nodeName}`,
+      detail: active ? d.message : d.status === 'failed' ? d.error : [parts.join(' · '), d.warn].filter(Boolean).join(' · '),
+      warn: d.status === 'failed' || Boolean(d.warn) || d.failed > 0,
+      pct: null,
+      at: d.finishedAt || d.updatedAt
+    });
+  }
+  for (const s of a.siteSyncs || []) {
+    items.push({
+      id: `site:${s.siteId}:${s.lastAt || s.runningSince}`,
+      tab: null,
+      icon: RefreshCw,
+      active: s.running,
+      ok: s.ok === true,
+      title: `Topology · ${s.siteName}`,
+      detail: s.running ? 'Updating from NetBox…' : s.ok ? summaryText(s.summary) : s.error || 'failed',
+      warn: s.ok === false,
+      pct: null,
+      at: s.running ? s.runningSince : s.lastAt
+    });
+  }
   return items.sort((x, y) => Number(y.active) - Number(x.active) || (y.at || 0) - (x.at || 0));
+}
+
+/** device reads and site syncs that just finished: the canvas should show their result now */
+function finishedNow(prev, next) {
+  if (!prev) return false;
+  const wasActive = new Set([
+    ...(prev.deviceReads || []).filter((d) => ['reading', 'applying', 'refreshing'].includes(d.status)).map((d) => `r:${d.id}`),
+    ...(prev.siteSyncs || []).filter((s) => s.running).map((s) => `s:${s.siteId}`)
+  ]);
+  if (!wasActive.size) return false;
+  return (next.deviceReads || []).some((d) => wasActive.has(`r:${d.id}`) && !['reading', 'applying', 'refreshing'].includes(d.status))
+    || (next.siteSyncs || []).some((s) => wasActive.has(`s:${s.siteId}`) && !s.running)
+    || [...wasActive].some((k) => k.startsWith('s:') && !(next.siteSyncs || []).some((s) => `s:${s.siteId}` === k));
 }
 
 /** call after starting a run, an apply or a sweep */
@@ -90,6 +139,7 @@ export default function ActivityBar({ onOpen }) {
         const r = await apiFetch('/discovery/activity');
         if (r.ok && alive) {
           const d = await r.json();
+          if (finishedNow(latest.current, d)) window.dispatchEvent(new Event('topoforge:topology-changed'));
           latest.current = d;
           setData(d);
         }
@@ -141,7 +191,7 @@ export default function ActivityBar({ onOpen }) {
             return (
               <div key={i.id} className="flex items-start gap-2 px-3 py-2 border-b border-neutral-800/60 last:border-0 hover:bg-neutral-800/40" data-testid="activity-item">
                 <Icon className="w-3.5 h-3.5 mt-0.5 text-neutral-400 shrink-0" />
-                <button type="button" className="flex-1 min-w-0 text-left" onClick={() => onOpen?.(i.tab)} title="Open in Device Discovery">
+                <button type="button" className="flex-1 min-w-0 text-left" onClick={() => i.tab && onOpen?.(i.tab)} title={i.tab ? 'Open in Device Discovery' : i.detail}>
                   <div className="flex items-center gap-1.5">
                     <span className="text-neutral-100 truncate">{i.title}</span>
                     {i.active ? <Loader2 className="w-3 h-3 animate-spin text-violet-300 shrink-0" />

@@ -7,7 +7,9 @@ import {
   CopyPlus,
   Pencil,
   Trash2,
-  Eye
+  Eye,
+  Radar,
+  RefreshCw
 } from 'lucide-react';
 import { LINK_COLORS } from '../../constants/topology';
 
@@ -52,6 +54,8 @@ export default function CanvasContextMenu({
   onEditNode,
   onDuplicateNode,
   onOpenWebSsh,
+  onReadDevice,
+  onRefreshDevice,
   onDeleteNode,
   onEditLink,
   onQuickUpdateLink,
@@ -81,7 +85,7 @@ export default function CanvasContextMenu({
   if (!menu) return null;
 
   const menuWidth = menu.type === 'link' ? 256 : 232;
-  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 336 : 225;
+  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 410 : 225;
   const left = Math.min(menu.x, Math.max(12, window.innerWidth - menuWidth - 12));
   const top = Math.min(menu.y, Math.max(12, window.innerHeight - estimatedHeight - 12));
 
@@ -198,6 +202,40 @@ export default function CanvasContextMenu({
                   <span>External SSH ({cleanHostIp})</span>
                 </button>
               </>
+            )}
+          </div>
+        )}
+
+        {/* 8.4.0: sync this device now (admins, devices linked to NetBox) */}
+        {isAdmin && !isRemotePeer && node.netboxDeviceId && (onReadDevice || onRefreshDevice) && (
+          <div className="py-1 border-t border-neutral-800" data-testid="node-sync-menu">
+            {onReadDevice && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onReadDevice(node);
+                }}
+                className="w-full px-3.5 py-1.5 text-left text-violet-200 hover:bg-violet-500/15 flex items-center gap-2.5 transition-colors"
+                title="The collector reads the device now; automatic changes go to NetBox, then the topology is updated"
+              >
+                <Radar className="w-3.5 h-3.5 text-violet-300" />
+                <span>Read device now</span>
+              </button>
+            )}
+            {onRefreshDevice && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onRefreshDevice(node);
+                }}
+                className="w-full px-3.5 py-1.5 text-left text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5 transition-colors"
+                title="Read this device's data and cables from NetBox again (layout is kept)"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Refresh from NetBox</span>
+              </button>
             )}
           </div>
         )}

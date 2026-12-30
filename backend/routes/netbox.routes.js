@@ -5,6 +5,8 @@ const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { getNetboxConfig, setSetting } = require('../services/settings.service');
 const { netboxRequest, netboxFetchAll, buildTopologyFromNetbox, fetchNetboxDeviceMetadata, clearNetboxMetadataCache, checkDeviceNameInNetbox } = require('../services/netbox.service');
 
+const siteSync = require('../services/siteSync.service');
+
 const router = express.Router();
 
 // All NetBox management endpoints require Admin privileges
@@ -295,14 +297,41 @@ const SYNC_DELETE_GRACE_MS = Number.isFinite(Number(process.env.TOPOFORGE_SYNC_G
 
 // One sync per site at a time (manual + auto sync used to race and could duplicate nodes)
 const siteSyncLocks = new Map();
-function performSiteNetboxSync(siteId) {
+// 8.4.0: meta = { trigger: 'auto' | 'manual' | 'device' | 'read', by, device }; every sync is recorded per site
+function performSiteNetboxSync(siteId, meta = {}) {
   const prev = siteSyncLocks.get(siteId) || Promise.resolve();
-  const run = prev.catch(() => {}).then(() => performSiteNetboxSyncUnlocked(siteId));
+  const run = prev.catch(() => {}).then(() => recordedSiteSync(siteId, meta));
   siteSyncLocks.set(siteId, run);
   run.finally(() => {
     if (siteSyncLocks.get(siteId) === run) siteSyncLocks.delete(siteId);
   }).catch(() => {});
   return run;
+}
+
+async function recordedSiteSync(siteId, meta) {
+  const exists = db.prepare('SELECT id FROM sites WHERE id = ?').get(siteId);
+  if (!exists) return performSiteNetboxSyncUnlocked(siteId); // 404, nothing to record
+  const startedAt = Date.now();
+  const info = { trigger: meta.trigger || 'manual', by: meta.by || '', device: meta.device || '' };
+  let before = null;
+  try {
+    siteSync.markRunning(siteId, info);
+    before = siteSync.snapshot(siteId);
+  } catch (_) { /* status is best effort: never blocks a sync */ }
+  try {
+    const result = await performSiteNetboxSyncUnlocked(siteId);
+    try {
+      const summary = before ? siteSync.diff(before, siteId) : {};
+      siteSync.record(siteId, { ok: true, ...info, startedAt, summary });
+      result.syncStatus = siteSync.getStatus(siteId);
+    } catch (_) { /* ignore */ }
+    return result;
+  } catch (err) {
+    try {
+      siteSync.record(siteId, { ok: false, error: err.message, ...info, startedAt });
+    } catch (_) { /* ignore */ }
+    throw err;
+  }
 }
 
 // Reusable helper to synchronize a single TopoForge site with NetBox
@@ -604,7 +633,7 @@ async function performSiteNetboxSyncUnlocked(siteId) {
 // Smart Re-Sync: preserves manual (x, y) coordinates & zones while updating NetBox statuses, metadata, and new devices/cables
 router.post('/sync-site/:siteId', async (req, res) => {
   try {
-    const result = await performSiteNetboxSync(req.params.siteId);
+    const result = await performSiteNetboxSync(req.params.siteId, { trigger: 'manual', by: req.user?.username || '' });
     res.json({ success: true, ...result });
   } catch (err) {
     res.status(err.statusCode || 400).json({ error: err.message });
@@ -631,7 +660,7 @@ async function syncAllNetboxLinkedSites() {
 
     for (const s of linkedSites) {
       try {
-        await performSiteNetboxSync(s.id);
+        await performSiteNetboxSync(s.id, { trigger: 'auto' });
       } catch (_) {
         // Skip individual site error and continue with remaining sites
       }
@@ -654,6 +683,21 @@ function restartNetboxAutoSyncLoop() {
     syncAllNetboxLinkedSites().catch(() => {});
   }, intervalMs);
 }
+
+// POST /api/netbox/sync-node/:nodeId  (8.4.0: "Refresh from NetBox" on a device)
+// Reads the device's site from NetBox again (devices, statuses, cables); the canvas layout is kept.
+router.post('/sync-node/:nodeId', async (req, res) => {
+  try {
+    const node = db.prepare('SELECT * FROM nodes WHERE id = ?').get(req.params.nodeId);
+    if (!node) return res.status(404).json({ error: 'Device not found' });
+    if (!node.netboxDeviceId) return res.status(400).json({ error: `"${node.name}" is not linked to a NetBox device` });
+    const result = await performSiteNetboxSync(node.siteId, { trigger: 'device', by: req.user?.username || '', device: node.name });
+    const now = result.nodes.find((n) => n.id === node.id || Number(n.netboxDeviceId) === Number(node.netboxDeviceId));
+    res.json({ success: true, ...result, node: now || null, gone: !now });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ error: err.message });
+  }
+});
 
 router.get('/auto-sync-status', (req, res) => {
   const cfg = getNetboxConfig();

@@ -230,11 +230,15 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       }
     };
     window.addEventListener('netbox-config-updated', onConfigUpdated);
+    // 8.4.0: a device read or a sync finished elsewhere: show it now, also when auto sync is off
+    const onTopologyChanged = () => runPoll();
+    window.addEventListener('topoforge:topology-changed', onTopologyChanged);
 
     return () => {
       cancelled = true;
       stopPoll();
       window.removeEventListener('netbox-config-updated', onConfigUpdated);
+      window.removeEventListener('topoforge:topology-changed', onTopologyChanged);
     };
   }, [currentUser]);
 
@@ -945,8 +949,37 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       showToast?.(`Sync error: ${err.message}`);
     } finally {
       setNetboxSyncing(false);
+      window.dispatchEvent(new Event('topoforge:site-synced'));
     }
   }, [isAdmin, activeSite, showToast]);
+
+  // 8.4.0: right-click > "Refresh from NetBox": reads the device's site from NetBox again (layout kept)
+  const refreshNodeFromNetbox = useCallback(async (node) => {
+    if (!isAdmin || !node) return;
+    try {
+      const resp = await apiFetch(`/netbox/sync-node/${node.id}`, { method: 'POST' });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Refresh failed');
+      setNodes((prev) => [...prev.filter((n) => n.siteId !== node.siteId), ...data.nodes]);
+      setLinks((prev) => [...prev.filter((l) => l.siteId !== node.siteId), ...data.links]);
+      setLocalNodePositions((prev) => {
+        const updated = { ...prev };
+        data.nodes.forEach((n) => {
+          if (!updated[n.id]) updated[n.id] = { x: n.x, y: n.y };
+        });
+        return updated;
+      });
+      const sm = data.syncStatus?.summary || {};
+      const changed = (sm.nodes?.added || 0) + (sm.nodes?.updated || 0) + (sm.nodes?.removed || 0) + (sm.links?.added || 0) + (sm.links?.updated || 0) + (sm.links?.removed || 0);
+      showToast?.(data.gone
+        ? `"${node.name}" is no longer in this NetBox site (it stays until it has been missing for a while)`
+        : `Refreshed "${node.name}" from NetBox${changed ? '' : ': no changes'}`);
+    } catch (err) {
+      showToast?.(`Refresh error: ${err.message}`);
+    } finally {
+      window.dispatchEvent(new Event('topoforge:site-synced'));
+    }
+  }, [isAdmin, showToast]);
 
   return {
     sites,
@@ -996,6 +1029,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     deleteAnnotations,
     importSiteFromJson,
     applyNetboxImportedSite,
-    syncActiveSiteWithNetbox
+    syncActiveSiteWithNetbox,
+    refreshNodeFromNetbox
   };
 }

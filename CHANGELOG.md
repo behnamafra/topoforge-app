@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.4.0 - 2026-12-30
+
+### Added
+- Topology: the last update of each site from NetBox (when, how, what changed, errors) at the top of
+  the canvas, with "Sync now" for admins.
+- Right-click on a device: "Read device now" (collector read, automatic changes to NetBox, topology
+  update) and "Refresh from NetBox".
+- Activity bar: device reads, manual site syncs and failed automatic syncs.
+
+### Fixed
+- Right-clicking a device did not always open its menu (it started a drag).
+
 ## 8.3.0 - 2026-12-30
 
 ### Added

@@ -8,6 +8,7 @@ const { searchNetboxDevices } = require('./netboxLookup');
 const newdev = require('./newdevices.service');
 const applyJobs = require('./applyjobs.service');
 const credrules = require('./credrules.service');
+const devicesync = require('./devicesync.service');
 
 // ------------------------------------------------------------------ admin API (/api/discovery)
 const router = express.Router();
@@ -107,9 +108,16 @@ router.get('/activity', wrap(() => {
     applies: applyJobs.listJobs(5).filter((j) => recent(j.status, j.finishedAt || j.updatedAt)),
     runs: inventory.listRuns(5).filter((r) => recent(r.status, r.finishedAt || r.createdAt)),
     sweeps: newdev.listSweeps(5).filter((s) => recent(s.status, s.finishedAt || s.createdAt)),
+    deviceReads: devicesync.list(10).filter((d) => recent(['reading', 'applying', 'refreshing'].includes(d.status) ? 'running' : d.status, d.finishedAt || d.updatedAt)),
+    siteSyncs: require('../../services/siteSync.service').recentForActivity(),
     at: Date.now()
   };
 }));
+
+// 8.4.0: "Read device now" from the topology
+router.post('/device-reads', wrap((req) => devicesync.start(req.body?.nodeId, { username: req.user?.username, role: req.user?.role, ip: req.ip })));
+router.get('/device-reads', wrap((req) => devicesync.list(req.query.limit)));
+router.get('/device-reads/:id', wrap((req) => devicesync.get(req.params.id)));
 
 router.post('/changesets/:id/apply', wrapAsync((req) =>
   changesets.applyChangeset(req.params.id, { username: req.user?.username, role: req.user?.role, ip: req.ip })

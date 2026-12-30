@@ -3,6 +3,7 @@ const { db } = require('../db/database');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, checkDeviceNameInNetbox } = require('../services/netbox.service');
 
+const siteSync = require('../services/siteSync.service');
 const router = express.Router();
 
 // Track last topology edit timestamp so Background Auto-Sync pauses during active editing
@@ -27,6 +28,15 @@ const getNetboxRouter = () => {
 // --- Sites ---
 router.get('/sites', requireAuth, (req, res) => {
   res.json(db.prepare('SELECT * FROM sites').all());
+});
+
+// 8.4.0: when each site's topology was last updated from NetBox (all users)
+router.get('/sites/sync-status', requireAuth, (req, res) => {
+  const { getNetboxConfig } = require('../services/settings.service');
+  const cfg = getNetboxConfig();
+  const auto = { enabled: cfg.autoSyncEnabled !== false && Boolean(cfg.url && cfg.token), intervalSec: cfg.syncIntervalSec || 10 };
+  if (req.query.siteId) return res.json({ ...siteSync.getStatus(req.query.siteId), auto, at: Date.now() });
+  res.json({ sites: siteSync.listStatus(), auto, at: Date.now() });
 });
 
 router.post('/sites', requireAuth, requireAdmin, (req, res) => {
@@ -94,6 +104,7 @@ router.delete('/sites/:id', requireAuth, requireAdmin, (req, res) => {
   });
 
   deleteSiteTx(req.params.id);
+  try { siteSync.forget(req.params.id); } catch (_) { /* ignore */ }
   res.json({ success: true, deletedLinkIds, deletedNodeIds });
 });
 
@@ -331,7 +342,7 @@ router.delete('/nodes/:id', requireAuth, requireAdmin, async (req, res) => {
   if (netboxRouter && typeof netboxRouter.performSiteNetboxSync === 'function') {
     for (const sId of affectedSiteIds) {
       try {
-        const syncRes = await netboxRouter.performSiteNetboxSync(sId);
+        const syncRes = await netboxRouter.performSiteNetboxSync(sId, { trigger: 'manual', by: req.user?.username || '' });
         syncedSites.push(syncRes);
       } catch (_) {}
     }
