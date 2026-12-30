@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, Check, X, Upload, Trash2, ShieldAlert, Settings2, ChevronDown, ChevronRight, RotateCcw, CheckCircle2, AlertTriangle, Info } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { pokeActivity } from '../layout/ActivityBar';
 
 // Phase 2: review and apply change sets built from an inventory run. Writes to NetBox only
 // after approval, only while "Allow writing to NetBox" is on, and never deletes anything.
@@ -146,6 +147,53 @@ function PolicyPanel({ onToast }) {
   );
 }
 
+const fmtDur = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+};
+
+/** progress of a background apply: this set, the whole run, time left, retries, Stop */
+function ApplyProgress({ job, onStop }) {
+  const doneAll = job.applied + job.failed + job.stale;
+  const leftSet = Math.max(0, job.setTotal - job.setDone);
+  const leftAll = leftSet + (job.continueSets ? job.remainingAfter : 0);
+  const elapsed = Date.now() - job.createdAt;
+  const eta = doneAll > 3 ? (elapsed / doneAll) * leftAll : null;
+  const pctSet = job.setTotal ? Math.round((job.setDone / job.setTotal) * 100) : 0;
+  const pctAll = doneAll + leftAll ? Math.round((doneAll / (doneAll + leftAll)) * 100) : 0;
+  const busyNow = /NetBox is busy/.test(job.message || '');
+  return (
+    <div data-testid="apply-progress" className="rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-2.5 text-xs text-violet-100 space-y-2">
+      <div className="flex items-center gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-violet-300" />
+        <b>Applying to NetBox</b>
+        <span className="text-violet-200/80">set {job.setNumber} · {job.setDone}/{job.setTotal}</span>
+        <span className="ml-auto text-violet-200/80">
+          {job.applied} applied{job.failed ? ` · ${job.failed} failed` : ''}{job.stale ? ` · ${job.stale} stale` : ''}{job.retries ? ` · ${job.retries} retr${job.retries === 1 ? 'y' : 'ies'}` : ''}
+        </span>
+        <button type="button" onClick={onStop} className={`${btn} bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700`} title="Stop after the current change; the rest stays approved">
+          <X className="w-3.5 h-3.5" /> Stop
+        </button>
+      </div>
+      <div className="space-y-1">
+        <div className="h-1.5 rounded bg-neutral-800 overflow-hidden"><div className="h-full bg-violet-400 transition-all" style={{ width: `${pctSet}%` }} /></div>
+        {job.continueSets && job.remainingAfter > 0 && (
+          <div className="h-1 rounded bg-neutral-800 overflow-hidden" title="The whole run"><div className="h-full bg-emerald-400/80 transition-all" style={{ width: `${pctAll}%` }} /></div>
+        )}
+      </div>
+      <div className="flex items-center gap-3 text-[11px]">
+        <span className={busyNow ? 'text-amber-200' : 'text-violet-200/80'}>{job.message}</span>
+        <span className="ml-auto text-violet-200/70">
+          {leftAll} left{job.continueSets && job.remainingAfter > 0 ? ` (${job.remainingAfter} in later sets)` : ''}{eta !== null ? ` · about ${fmtDur(eta)}` : ''}
+        </span>
+      </div>
+      <div className="text-[10px] text-violet-200/60">Runs on the server: you can close this window; the activity bar at the bottom shows it.</div>
+    </div>
+  );
+}
+
 export default function ChangesTab({ onToast, focusId }) {
   const [sets, setSets] = useState([]);
   const [setId, setSetId] = useState(focusId || '');
@@ -157,6 +205,10 @@ export default function ChangesTab({ onToast, focusId }) {
   const [policyKey, setPolicyKey] = useState(0); // remounts the policy panel after the switch changes here
   const [confirmWrite, setConfirmWrite] = useState(false);
   const [lastApply, setLastApply] = useState(null);
+  const [job, setJob] = useState(null); // background apply (8.1.0)
+  const [continueSets, setContinueSets] = useState(true);
+  const jobRunning = job?.status === 'running';
+  const rowsAt = React.useRef(0);
 
   const loadList = useCallback(async () => {
     try {
@@ -175,6 +227,49 @@ export default function ChangesTab({ onToast, focusId }) {
     if (focusId) setSetId(focusId);
   }, [focusId]);
 
+  // an apply started earlier (another tab, before a reload) keeps running: pick it up
+  useEffect(() => {
+    api('/apply-jobs?limit=1').then((list) => {
+      if (list[0]?.status === 'running') {
+        setJob(list[0]);
+        setSetId(list[0].changesetId);
+      }
+    }).catch(() => {});
+  }, []);
+
+  // follow the running apply
+  useEffect(() => {
+    if (!jobRunning) return undefined;
+    const t = setInterval(async () => {
+      try {
+        const j = await api(`/apply-jobs/${job.id}`);
+        setJob(j);
+        // the rows' statuses, every few seconds while it runs
+        if (j.status === 'running' && Date.now() - (rowsAt.current || 0) > 3000 && j.changesetId === setId) {
+          rowsAt.current = Date.now();
+          api(`/changesets/${j.changesetId}`).then(setCs).catch(() => {});
+        }
+        if (j.changesetId !== setId) {
+          setSetId(j.changesetId);
+          loadList();
+        }
+        if (j.status !== 'running') {
+          const fresh = await api(`/changesets/${j.changesetId}`);
+          setCs(fresh);
+          loadList();
+          setLastApply({
+            applied: j.applied, stale: j.stale, failed: j.failed, stoppedBy: j.stoppedBy || null,
+            heldBack: 0, sets: j.setsDone, remaining: j.remainingAfter, review: j.toReview, message: j.message, at: Date.now()
+          });
+          onToast?.(j.status === 'done' ? `Apply finished: ${j.applied} applied${j.failed ? ` · ${j.failed} failed` : ''}` : j.message, j.status === 'done' && !j.failed ? 'success' : 'error');
+        }
+      } catch (_) {
+        /* next tick */
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [jobRunning, job?.id, setId, loadList, onToast]);
+
   const load = useCallback(async (id) => {
     if (!id) return setCs(null);
     try {
@@ -187,9 +282,9 @@ export default function ChangesTab({ onToast, focusId }) {
     setSel({});
     setConfirm(false);
     setConfirmWrite(false);
-    setLastApply(null);
+    if (!jobRunning) setLastApply(null);
     load(setId);
-  }, [setId, load]);
+  }, [setId, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const editable = cs && ['draft', 'partial'].includes(cs.status);
   const selected = useMemo(() => Object.keys(sel).filter((k) => sel[k]), [sel]);
@@ -220,21 +315,24 @@ export default function ChangesTab({ onToast, focusId }) {
       onToast?.(e.message, 'error');
     }
   };
+  // Apply runs in the backend: it goes on when this window closes, NetBox busy = wait and retry
   const apply = async () => {
-    setBusy(true);
     setConfirm(false);
+    setLastApply(null);
     try {
-      const r = await api(`/changesets/${cs.id}/apply`, { method: 'POST' });
-      setCs(r);
-      setLastApply({ applied: r.counts.applied || 0, stale: r.counts.stale || 0, failed: r.counts.failed || 0, stoppedBy: r.stoppedBy || null, heldBack: r.heldBack || 0, at: Date.now() });
-      const msg = `${r.counts.applied} applied${r.counts.stale ? ` · ${r.counts.stale} stale` : ''}${r.counts.failed ? ` · ${r.counts.failed} failed` : ''}`;
-      onToast?.(r.stoppedBy ? `Stopped on a NetBox error: ${r.stoppedBy}` : msg, r.stoppedBy || r.counts.failed ? 'error' : 'success');
-      loadList();
+      const j = await api(`/changesets/${cs.id}/apply-job`, { method: 'POST', body: { continueSets: Boolean(cs.truncated) && continueSets } });
+      setJob(j);
+      pokeActivity();
     } catch (e) {
       onToast?.(e.message, 'error');
       load(cs.id);
-    } finally {
-      setBusy(false);
+    }
+  };
+  const stopJob = async () => {
+    try {
+      setJob(await api(`/apply-jobs/${job.id}/cancel`, { method: 'POST' }));
+    } catch (e) {
+      onToast?.(e.message, 'error');
     }
   };
   const discard = async () => {
@@ -274,7 +372,7 @@ export default function ChangesTab({ onToast, focusId }) {
               <button type="button" className={btnGrey} onClick={discard}><Trash2 className="w-3.5 h-3.5" /> Discard</button>
               <button
                 type="button"
-                disabled={busy || !canApply}
+                disabled={busy || jobRunning || !canApply}
                 title={writeEnabled ? 'Write the approved changes to NetBox' : approvedLinks ? 'Writing to NetBox is off: only target links are applied' : 'Turn on “Allow writing to NetBox” first'}
                 onClick={() => setConfirm(true)}
                 className={`${btn} bg-violet-600 hover:bg-violet-500 text-white disabled:opacity-40`}
@@ -292,11 +390,19 @@ export default function ChangesTab({ onToast, focusId }) {
           {writeEnabled
             ? <>This writes {approvedCount} change(s) to NetBox. Each value is checked again before it is written.</>
             : <>This links {approvedLinks} target(s) to their NetBox device (TopoForge only). The other {approvedCount - approvedLinks} approved change(s) wait until writing to NetBox is on.</>}
+          {writeEnabled && cs?.truncated > 0 && (
+            <label className="flex items-center gap-1.5 text-[11px] text-amber-100 ml-2">
+              <input type="checkbox" checked={continueSets} onChange={(e) => setContinueSets(e.target.checked)} />
+              Then go on with the next sets of this run ({cs.truncated} more change(s)), approving them the same way
+            </label>
+          )}
           <button type="button" className={`${btn} bg-amber-500 text-black hover:bg-amber-400 ml-auto`} onClick={apply}>{writeEnabled ? 'Write to NetBox' : 'Link targets'}</button>
           <button type="button" className={btnGrey} onClick={() => setConfirm(false)}>Cancel</button>
         </div>
       )}
-      {cs && editable && approvedCount > 0 && !confirm && !busy && (
+      {job && jobRunning && <ApplyProgress job={job} onStop={stopJob} />}
+
+      {cs && editable && approvedCount > 0 && !confirm && !busy && !jobRunning && (
         <div data-testid="approved-waiting" className={`rounded-lg border px-3 py-2.5 text-xs ${writeEnabled ? 'border-violet-500/40 bg-violet-500/10 text-violet-100' : 'border-amber-500/40 bg-amber-500/10 text-amber-100'}`}>
           <div className="flex items-start gap-2">
             <Info className={`w-4 h-4 mt-0.5 shrink-0 ${writeEnabled ? 'text-violet-300' : 'text-amber-300'}`} />
@@ -342,7 +448,9 @@ export default function ChangesTab({ onToast, focusId }) {
                 {lastApply.stale > 0 && <> · {lastApply.stale} stale (NetBox changed since the run; nothing written)</>}
                 {lastApply.failed > 0 && <> · {lastApply.failed} failed</>}
                 {lastApply.heldBack > 0 && <> · {lastApply.heldBack} still approved, waiting for writing to NetBox</>}
+                {lastApply.sets > 1 && <> · {lastApply.sets} sets</>}
               </div>
+              {lastApply.message && lastApply.message !== 'Done' && <div>{lastApply.message}</div>}
               {lastApply.stoppedBy && <div>Stopped on a NetBox error: <span className="font-mono">{lastApply.stoppedBy}</span>{/40[13]/.test(lastApply.stoppedBy) ? ' — the NetBox token probably lacks write permission for this object.' : ''}</div>}
               {(lastApply.failed > 0 || lastApply.stale > 0) && <div>The reason for each change is in its Status column below.</div>}
               <div className="text-[11px] opacity-80">

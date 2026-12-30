@@ -581,8 +581,12 @@ function TargetsTab({ targets, credentials, activeSite, reload, onToast }) {
 }
 
 // ------------------------------------------------------------------ modal
-export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast }) {
+export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, initialTab, initialTabKey }) {
   const [tab, setTab] = useState('targets');
+  // opened from the activity bar: go to that tab
+  useEffect(() => {
+    if (isOpen && initialTab) setTab(initialTab);
+  }, [isOpen, initialTab, initialTabKey]);
   const [focusChangeset, setFocusChangeset] = useState('');
   const [credentials, setCredentials] = useState([]);
   const [targets, setTargets] = useState([]);

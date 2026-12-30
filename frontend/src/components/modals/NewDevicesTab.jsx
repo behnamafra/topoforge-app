@@ -4,6 +4,7 @@ import {
   CheckCircle2, AlertTriangle, PackagePlus, RefreshCw, Network
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { pokeActivity } from '../layout/ActivityBar';
 
 // Phase 5: devices that are not in NetBox yet (LLDP/CDP neighbours, subnet sweeps, unknown targets).
 // Nothing is created in NetBox until a row is approved here.
@@ -99,6 +100,7 @@ function ScopePanel({ sites, credentials, status, onToast, onSweepDone }) {
   const startSweep = async (cidr) => {
     try {
       const s = await api('/newdevices/sweeps', { method: 'POST', body: { cidr } });
+      pokeActivity();
       onToast?.(s.warning || `Sweep of ${s.cidr} queued`, s.warning ? 'error' : 'success');
       setSweeps(await api('/newdevices/sweeps'));
       setSweepCidr('');

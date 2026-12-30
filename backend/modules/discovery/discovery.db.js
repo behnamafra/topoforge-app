@@ -187,6 +187,38 @@ try {
 }
 db.prepare("UPDATE discovery_sweeps SET status = 'queued', lease_owner = '', lease_until = NULL WHERE status = 'running'").run();
 
+// 8.1.0: Apply as a background job (progress, retries, next sets of the same run)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS discovery_apply_jobs (
+    id TEXT PRIMARY KEY,
+    changeset_id TEXT NOT NULL,          -- the set being applied now
+    first_changeset_id TEXT NOT NULL,
+    run_id TEXT,
+    status TEXT NOT NULL CHECK (status IN ('running', 'done', 'stopped', 'cancelled', 'failed')),
+    continue_sets INTEGER NOT NULL DEFAULT 0,
+    sets_done INTEGER NOT NULL DEFAULT 0,
+    set_number INTEGER NOT NULL DEFAULT 1,
+    set_total INTEGER NOT NULL DEFAULT 0,
+    set_done INTEGER NOT NULL DEFAULT 0,
+    applied INTEGER NOT NULL DEFAULT 0,
+    failed INTEGER NOT NULL DEFAULT 0,
+    stale INTEGER NOT NULL DEFAULT 0,
+    retries INTEGER NOT NULL DEFAULT 0,
+    remaining_after INTEGER NOT NULL DEFAULT 0, -- changes of the run not in any set yet
+    to_review INTEGER NOT NULL DEFAULT 0,       -- changes left for a person (never automatic)
+    message TEXT DEFAULT '',
+    stopped_by TEXT DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    finished_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_discovery_apply_jobs_created ON discovery_apply_jobs(created_at);
+`);
+db.prepare(
+  "UPDATE discovery_apply_jobs SET status = 'stopped', message = 'TopoForge restarted during the apply; press Apply to go on (approved changes are kept)', finished_at = ? WHERE status = 'running'"
+).run(Date.now());
+
 // a crash or restart during apply leaves 'applying': nothing is running any more
 db.prepare("UPDATE discovery_changesets SET status = 'partial' WHERE status = 'applying'").run();
 

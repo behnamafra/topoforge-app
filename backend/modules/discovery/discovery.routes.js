@@ -6,6 +6,7 @@ const svc = require('./discovery.service');
 const inventory = require('./inventory.service');
 const { searchNetboxDevices } = require('./netboxLookup');
 const newdev = require('./newdevices.service');
+const applyJobs = require('./applyjobs.service');
 
 // ------------------------------------------------------------------ admin API (/api/discovery)
 const router = express.Router();
@@ -77,6 +78,26 @@ router.post('/changesets', wrapAsync((req) => changesets.createChangeset(String(
 router.get('/changesets/:id', wrap((req) => changesets.getChangeset(req.params.id)));
 router.post('/changesets/:id/decide', wrap((req) => changesets.decide(req.params.id, req.body || {}, req.user?.username)));
 router.post('/changesets/:id/discard', wrap((req) => changesets.discard(req.params.id)));
+// 8.1.0: Apply in the background (progress, retries, next sets of the run)
+router.post('/changesets/:id/apply-job', wrap((req) =>
+  applyJobs.startJob(req.params.id, { continueSets: Boolean(req.body?.continueSets) }, { username: req.user?.username, role: req.user?.role, ip: req.ip })
+));
+router.get('/apply-jobs', wrap((req) => applyJobs.listJobs(req.query.limit)));
+router.get('/apply-jobs/:id', wrap((req) => applyJobs.getJob(req.params.id)));
+router.post('/apply-jobs/:id/cancel', wrap((req) => applyJobs.cancelJob(req.params.id)));
+
+// 8.1.0: everything running (or finished in the last 15 minutes), for the activity bar
+router.get('/activity', wrap(() => {
+  const since = Date.now() - 15 * 60 * 1000;
+  const recent = (status, at) => ['running', 'queued'].includes(status) || (at || 0) >= since;
+  return {
+    applies: applyJobs.listJobs(5).filter((j) => recent(j.status, j.finishedAt || j.updatedAt)),
+    runs: inventory.listRuns(5).filter((r) => recent(r.status, r.finishedAt || r.createdAt)),
+    sweeps: newdev.listSweeps(5).filter((s) => recent(s.status, s.finishedAt || s.createdAt)),
+    at: Date.now()
+  };
+}));
+
 router.post('/changesets/:id/apply', wrapAsync((req) =>
   changesets.applyChangeset(req.params.id, { username: req.user?.username, role: req.user?.role, ip: req.ip })
 ));

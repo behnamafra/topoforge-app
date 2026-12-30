@@ -15,6 +15,7 @@ import {
   RotateCw
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { pokeActivity } from '../layout/ActivityBar';
 
 // Phase 1: read-only inventory runs and the drift report. Nothing here writes to NetBox.
 const STATUS = {
@@ -324,6 +325,7 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
     setBusy(true);
     try {
       const r = await api('/runs', { method: 'POST', body });
+      pokeActivity();
       onToast?.(`New run started for ${r.total} target(s): the devices are read again`, 'success');
       await loadRuns(true);
       setRunId(r.id);
@@ -349,6 +351,7 @@ export default function InventoryTab({ activeSite, targets, status, onToast, onC
     setBusy(true);
     try {
       const r = await api('/runs', { method: 'POST', body });
+      pokeActivity();
       onToast?.(`Inventory run started for ${r.total} target(s)${r.skipped ? ` · ${r.skipped} skipped (disabled or no credential)` : ''}`, 'success');
       await loadRuns(true);
       setRunId(r.id);

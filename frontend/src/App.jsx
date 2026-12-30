@@ -20,6 +20,7 @@ import WebSshModal from './components/modals/WebSshModal';
 import AuditLogModal from './components/modals/AuditLogModal';
 import ZabbixModal from './components/modals/ZabbixModal';
 import DiscoveryModal from './components/modals/DiscoveryModal';
+import ActivityBar from './components/layout/ActivityBar';
 import WebSshSettingsModal from './components/modals/WebSshSettingsModal';
 import { exportSiteAsJson, exportSiteAsSvg, exportSiteAsPng } from './utils/exportDiagram';
 import { GRID_SIZE, snapValueToGrid, computeSmartSnap, computeAlignedUpdates } from './utils/alignment';
@@ -1288,6 +1289,7 @@ export default function App() {
   const [auditLogOpen, setAuditLogOpen] = useState(false);
   const [zabbixModalOpen, setZabbixModalOpen] = useState(false);
   const [discoveryModalOpen, setDiscoveryModalOpen] = useState(false);
+  const [discoveryTab, setDiscoveryTab] = useState({ tab: null, key: 0 });
   const [webSshSettingsOpen, setWebSshSettingsOpen] = useState(false);
   const [webSshAllowed, setWebSshAllowed] = useState(false);
   const [zabbixData, setZabbixData] = useState(null);
@@ -2369,7 +2371,17 @@ export default function App() {
           isOpen={discoveryModalOpen}
           activeSite={activeSite}
           onToast={showToast}
+          initialTab={discoveryTab.tab}
+          initialTabKey={discoveryTab.key}
           onClose={() => setDiscoveryModalOpen(false)}
+        />
+      )}
+      {isAdmin && (
+        <ActivityBar
+          onOpen={(tab) => {
+            setDiscoveryTab((t) => ({ tab, key: t.key + 1 }));
+            setDiscoveryModalOpen(true);
+          }}
         />
       )}
 

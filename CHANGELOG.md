@@ -1,5 +1,17 @@
 # Changelog
 
+## 8.1.0 - 2026-12-30
+
+### Added
+- Device Discovery: Apply runs as a background job with progress (set, whole run, time left), Stop,
+  and automatic retries when NetBox is busy (429/502/503/504, timeouts). Optionally it goes on with the
+  next sets of the same run until all changes are in NetBox (cable replacement and name/IP target
+  links are always left for a person). It keeps running when the window closes.
+- Activity panel at the bottom of the page: inventory runs, applies and sweeps with progress.
+
+### Changed
+- A change that is still failing because NetBox is busy stays approved, so the next Apply retries it.
+
 ## 8.0.1 - 2026-12-29
 
 ### Fixed

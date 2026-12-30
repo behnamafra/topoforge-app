@@ -570,7 +570,25 @@ async function applyOne(c, ctx = new Map()) {
 
 const applying = new Set();
 
-async function applyChangeset(id, user = {}) {
+// NetBox busy or out of reach for a moment: wait and try the same change again
+const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
+const isTransient = (err) =>
+  TRANSIENT_STATUS.has(err.statusCode) || (!err.statusCode && /Connection to NetBox failed|timed out|socket hang up|ECONNRESET/i.test(err.message || ''));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Apply the approved changes of one set, in order.
+ * opts.retries / opts.retryBaseMs  transient NetBox errors (429/502/503/504, timeouts) are retried with
+ *                                  back-off (2 s, 4 s, 8 s, … at most 30 s) before Apply stops
+ * opts.paceMs                      pause between two changes, so NetBox is not flooded
+ * opts.onProgress(info)            after every change: { done, total, change, status, result }
+ * opts.onRetry(info)               before every retry: { attempt, max, waitMs, error, change }
+ * opts.isCancelled()               checked between changes: true = stop, the rest stays approved
+ */
+async function applyChangeset(id, user = {}, opts = {}) {
+  const retries = opts.retries ?? 3;
+  const retryBaseMs = opts.retryBaseMs ?? 2000;
+  const paceMs = opts.paceMs ?? 0;
   const writeEnabled = getPolicies().writeEnabled;
   const set = db.prepare('SELECT * FROM discovery_changesets WHERE id = ?').get(id);
   if (!set) throw new DiscoveryError('Change set not found', 404);
@@ -588,12 +606,41 @@ async function applyChangeset(id, user = {}) {
   db.prepare("UPDATE discovery_changesets SET status = 'applying' WHERE id = ?").run(id);
   const mark = db.prepare('UPDATE discovery_changes SET status = ?, result = ?, applied_at = ? WHERE id = ?');
   let stoppedBy = null;
+  let cancelled = false;
   let serverErrors = 0; // NetBox 500s in a row
   const ctx = new Map();
+  const progress = (c, status, result, done) => {
+    try {
+      opts.onProgress?.({ done, total: todo.length, change: c, status, result });
+    } catch (_) {
+      /* a progress hook never breaks the apply */
+    }
+  };
   try {
-    for (const c of todo) {
+    for (const [index, c] of todo.entries()) {
+      if (opts.isCancelled?.()) {
+        cancelled = true;
+        break;
+      }
+      if (paceMs && index) await sleep(paceMs);
       try {
-        const result = await applyOne(c, ctx);
+        let result;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            result = await applyOne(c, ctx); // every create/update reads NetBox first, so a retry never writes twice
+            break;
+          } catch (err) {
+            if (!isTransient(err) || attempt >= retries || opts.isCancelled?.()) throw err;
+            const waitMs = Math.min(30000, retryBaseMs * 2 ** attempt);
+            try {
+              opts.onRetry?.({ attempt: attempt + 1, max: retries, waitMs, error: err.message, change: c });
+            } catch (_) {
+              /* ignore */
+            }
+            // wait in small steps, so Stop does not have to sit out a long back-off
+            for (let waited = 0; waited < waitMs && !opts.isCancelled?.(); waited += 250) await sleep(Math.min(250, waitMs - waited));
+          }
+        }
         serverErrors = 0;
         mark.run('applied', result, now(), c.id);
         recordAuditLog({
@@ -605,18 +652,31 @@ async function applyChangeset(id, user = {}) {
           targetName: c.netbox_name || c.target_name,
           details: `${KINDS[c.kind]?.label || c.kind}: ${result}`
         });
+        progress(c, 'applied', result, index + 1);
       } catch (err) {
         if (err instanceof Stale) {
           mark.run('stale', `Not applied: ${err.message}`, null, c.id);
+          progress(c, 'stale', err.message, index + 1);
         } else if (err instanceof Blocked || (err.statusCode >= 400 && err.statusCode < 500 && ![401, 403, 404, 429].includes(err.statusCode))) {
           // a refused value (e.g. NetBox validation 400) fails this change only; the rest go on
           mark.run('failed', err.message, null, c.id);
+          progress(c, 'failed', err.message, index + 1);
         } else if (err.statusCode === 500 && ++serverErrors < 5) {
           // NetBox 500 = its own error on this object (often a uniqueness clash): fail this change, go on;
           // five in a row means NetBox itself is broken and we stop
           mark.run('failed', err.message, null, c.id);
+          progress(c, 'failed', err.message, index + 1);
+        } else if (isTransient(err) && opts.isCancelled?.()) {
+          // stopped by a person while NetBox was busy: not a failure, this change and the rest stay approved
+          cancelled = true;
+          break;
+        } else if (isTransient(err)) {
+          // still busy after every retry: stop here; this change and the rest stay approved for a later Apply
+          mark.run('approved', `Not applied yet: ${err.message} (still failing after ${retries} retries)`, null, c.id);
+          stoppedBy = err.message;
+          break;
         } else {
-          // NetBox or network error: stop here, the rest stays approved for a later retry
+          // other NetBox error (401/403/404, five 500s): stop here, the rest stays approved
           mark.run('failed', err.message, null, c.id);
           stoppedBy = err.message;
           break;
@@ -629,7 +689,7 @@ async function applyChangeset(id, user = {}) {
     const open = db.prepare("SELECT COUNT(*) AS c FROM discovery_changes WHERE changeset_id = ? AND status IN ('pending', 'approved', 'failed', 'stale')").get(id).c;
     db.prepare('UPDATE discovery_changesets SET status = ?, applied_by = ?, applied_at = ? WHERE id = ?').run(open ? 'partial' : 'applied', user.username || '', now(), id);
   }
-  return { ...getChangeset(id), stoppedBy, heldBack };
+  return { ...getChangeset(id), stoppedBy, heldBack, cancelled };
 }
 
 module.exports = { getPolicies, updatePolicies, createChangeset, getChangeset, listChangesets, decide, discard, applyChangeset, applyOne, Stale, Blocked, createDevice, ensureDeviceType };

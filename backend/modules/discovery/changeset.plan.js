@@ -45,7 +45,7 @@ const DEFAULT_POLICIES = {
 };
 // Deleting a cable is never automatic
 const NEVER_AUTO = new Set(['cable_replace']);
-const MAX_CHANGES = 500;
+const MAX_CHANGES = Number(process.env.TOPOFORGE_CHANGESET_MAX) || 500; // changes per set (env for tests and very large networks)
 
 function normalizePolicies(input = {}) {
   const out = { ...DEFAULT_POLICIES };
