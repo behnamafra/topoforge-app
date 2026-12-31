@@ -6,9 +6,13 @@ const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, 
 const siteSync = require('../services/siteSync.service');
 const router = express.Router();
 
-// Track last topology edit timestamp so Background Auto-Sync pauses during active editing
+// Track last topology edit timestamp so Background Auto-Sync pauses during active editing.
+// 9.0.2: only edits of the topology itself count. This router is mounted on /api before the modules,
+// so it also saw every POST of the collector (job leases every second or two), the ping and Zabbix
+// modules and Device Discovery: the pause never ended and the automatic sync never ran.
+const TOPOLOGY_EDIT = /^\/(nodes|links|sites|zones|annotations)(\/|$)/;
 router.use((req, res, next) => {
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && TOPOLOGY_EDIT.test(req.path)) {
     global.__topoforgeLastAdminEditAt = Date.now();
   }
   next();
@@ -28,6 +32,15 @@ const getNetboxRouter = () => {
 // --- Sites ---
 router.get('/sites', requireAuth, (req, res) => {
   res.json(db.prepare('SELECT * FROM sites').all());
+});
+
+// 9.1.0: the device panel (all users)
+router.get('/nodes/:id/details', requireAuth, (req, res) => {
+  try {
+    res.json(require('../services/nodeDetails.service').details(req.params.id));
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ error: err.message });
+  }
 });
 
 // 8.4.0: when each site's topology was last updated from NetBox (all users)

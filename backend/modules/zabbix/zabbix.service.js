@@ -637,5 +637,10 @@ module.exports = {
   testZabbixConnection,
   syncZabbixData,
   getZabbixSnapshot,
-  startZabbixMonitor
+  startZabbixMonitor,
+  // 9.1.0: device panel
+  zabbixRpcCall,
+  normalizeZabbixApiUrl,
+  extractNodeIps,
+  PRIORITY_META
 };

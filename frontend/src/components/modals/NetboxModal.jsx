@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   X,
   Server as NetboxIcon,
@@ -50,6 +50,11 @@ export default function NetboxModal({
     }
   }, [netboxConfig.url, netboxConfig.hasToken]);
 
+  // 9.0.2: typing the URL changes loadNetboxSites; the open effect must not run again for that
+  // (it switched back to the import tab and put the saved URL back over what was being typed)
+  const loadSitesRef = useRef(loadNetboxSites);
+  loadSitesRef.current = loadNetboxSites;
+
   useEffect(() => {
     if (!isOpen) return;
     setTab(initialTab);
@@ -74,9 +79,9 @@ export default function NetboxModal({
       .catch(() => {});
 
     if (initialTab === 'import') {
-      loadNetboxSites();
+      loadSitesRef.current();
     }
-  }, [isOpen, initialTab, loadNetboxSites, setNetboxConfig]);
+  }, [isOpen, initialTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!isOpen) return null;
 

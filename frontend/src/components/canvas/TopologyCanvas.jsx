@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { Trash2, Eye } from 'lucide-react';
 import ZonesLayer from './ZonesLayer';
 import LinksLayer from './LinksLayer';
@@ -8,6 +8,7 @@ import FloatingCanvasControls from './FloatingCanvasControls';
 import CanvasContextMenu from './CanvasContextMenu';
 import PingBandwidthWidget from './PingBandwidthWidget';
 import SiteSyncStatus from './SiteSyncStatus';
+import DevicePanel from './DevicePanel';
 
 export default function TopologyCanvas({
   canvasWrapperRef,
@@ -98,6 +99,40 @@ export default function TopologyCanvas({
   onRefreshDevice
 }) {
   const [contextMenu, setContextMenu] = useState(null);
+
+  // 9.1.0: device panel — opens with a single selected device (unless turned off), or from the menu
+  const [panelForced, setPanelForced] = useState(null);
+  const [panelClosed, setPanelClosed] = useState(null);
+  const [panelAuto, setPanelAuto] = useState(() => {
+    try { return localStorage.getItem('topoforge_device_panel_auto') !== '0'; } catch (_) { return true; }
+  });
+  const selectedOne = selectedNodeIds.length === 1 ? nodes.find((n) => n.id === selectedNodeIds[0] && n.type !== 'remote_peer') : null;
+  const selKey = selectedNodeIds.join(',');
+  useEffect(() => {
+    setPanelClosed(null);
+    setPanelForced((f) => (f && selectedNodeIds.length === 1 && selectedNodeIds[0] === f ? f : null));
+  }, [selKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const panelNode = panelForced
+    ? nodes.find((n) => n.id === panelForced) || null
+    : panelAuto && selectedOne && panelClosed !== selectedOne.id && !connectingState ? selectedOne : null;
+  const closePanel = useCallback(() => {
+    setPanelForced(null);
+    if (panelNode) setPanelClosed(panelNode.id);
+  }, [panelNode]);
+  useEffect(() => {
+    if (!panelNode) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !e.target.closest?.('input, textarea, select, [contenteditable]')) closePanel();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panelNode, closePanel]);
+  const togglePanelAuto = useCallback((on) => {
+    // turning it off keeps the panel that is open now
+    if (!on && panelNode) setPanelForced(panelNode.id);
+    setPanelAuto(on);
+    try { localStorage.setItem('topoforge_device_panel_auto', on ? '1' : '0'); } catch (_) { /* private mode */ }
+  }, [panelNode]);
   const totalSelectedCount = selectedNodeIds.length + selectedZoneIds.length + selectedAnnotationIds.length;
 
   const handleNodeContextMenu = useCallback((e, node) => {
@@ -272,10 +307,6 @@ export default function TopologyCanvas({
               );
             })()}
         </div>
-        {/* 8.4.0: last topology update of this site (inside the canvas, under the sidebar's right edge) */}
-        <div onPointerDown={(e) => e.stopPropagation()}>
-          <SiteSyncStatus site={activeSite} isAdmin={isAdmin} syncing={netboxSyncing} onSyncNow={onSyncSite} />
-        </div>
       </main>
 
       {/* Multi-Selection Alignment & Action Bar */}
@@ -414,6 +445,18 @@ export default function TopologyCanvas({
         </div>
       )}
 
+      {panelNode && (
+        <DevicePanel
+          node={panelNode}
+          isAdmin={isAdmin}
+          onClose={closePanel}
+          autoOpen={panelAuto}
+          onToggleAuto={togglePanelAuto}
+          onOpenWebSsh={onOpenWebSsh}
+          onReadDevice={onReadDevice}
+        />
+      )}
+
       <PingBandwidthWidget
         isAdmin={isAdmin}
         activeNodes={nodes}
@@ -445,6 +488,10 @@ export default function TopologyCanvas({
         layerVisibility={layerVisibility}
         onToggleLayer={onToggleLayer}
         onResetLayers={onResetLayers}
+        boundsRef={canvasWrapperRef}
+        leading={activeSite && (activeSite.netboxSiteId || activeSite.netboxSiteSlug) ? (
+          <SiteSyncStatus site={activeSite} isAdmin={isAdmin} syncing={netboxSyncing} onSyncNow={onSyncSite} />
+        ) : null}
       />
 
       <CanvasContextMenu
@@ -457,6 +504,7 @@ export default function TopologyCanvas({
         onOpenWebSsh={onOpenWebSsh}
         onReadDevice={onReadDevice}
         onRefreshDevice={onRefreshDevice}
+        onShowDetails={(n) => setPanelForced(n.id)}
         onDeleteNode={onDeleteNode}
         onEditLink={onEditLink}
         onQuickUpdateLink={onQuickUpdateLink}

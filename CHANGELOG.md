@@ -1,5 +1,29 @@
 # Changelog
 
+## 9.1.0 - 2026-12-31
+
+### Added
+- Device panel (click a device; viewers too): Zabbix health (CPU, memory, temperature, ping, latency,
+  loss, uptime) with 1 h / 24 h / 7 d charts, current problems, and inventory from NetBox, Device
+  Discovery and Zabbix; SSH, Read now, open in Zabbix / NetBox.
+- Right-click > Device details; the activity bar moves left of the panel.
+
+## 9.0.2 - 2026-12-30
+
+### Fixed
+- Background Auto-Sync never ran: every POST under /api (the collector polls every second or two)
+  counted as a topology edit and kept it paused. Only real topology edits pause it now.
+- NetBox Integration: typing in Connection Settings no longer jumps to Import site topology.
+- Network Map: links inside a site keep their style (straight, curved, 90 degrees, LAG, colour, dashes).
+
+## 9.0.1 - 2026-12-30
+
+### Fixed
+- Topology: the last update of the site sits in the row of the tool dock, left of it (shorter when
+  room is short, under the dock when there is none).
+- Schedules: 24-hour hour and minute pickers instead of the browser's AM/PM time field; times shown in
+  24-hour form.
+
 ## 9.0.0 - 2026-12-30
 
 ### Added

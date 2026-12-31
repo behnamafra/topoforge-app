@@ -644,15 +644,24 @@ let isAutoSyncAllRunning = false;
 let lastAutoSyncAllAt = 0;
 let autoSyncTimer = null;
 
+let autoSyncAllStartedAt = 0;
+let lastAutoSyncSkip = '';
 async function syncAllNetboxLinkedSites() {
-  if (isAutoSyncAllRunning) return;
+  // 9.0.2: a pass that hangs (NetBox never answers) must not stop automatic sync for good
+  if (isAutoSyncAllRunning && Date.now() - autoSyncAllStartedAt < 15 * 60 * 1000) return;
   if (global.__topoforgeLastAdminEditAt && Date.now() - global.__topoforgeLastAdminEditAt < 45000) {
+    lastAutoSyncSkip = 'paused: the topology was edited in the last 45 s';
     return;
   }
   const cfg = getNetboxConfig();
-  if (!cfg.autoSyncEnabled || !cfg.url || !cfg.token) return;
+  if (!cfg.autoSyncEnabled || !cfg.url || !cfg.token) {
+    lastAutoSyncSkip = !cfg.autoSyncEnabled ? 'off' : 'NetBox URL or token missing';
+    return;
+  }
 
   isAutoSyncAllRunning = true;
+  autoSyncAllStartedAt = Date.now();
+  lastAutoSyncSkip = '';
   try {
     const linkedSites = db
       .prepare("SELECT id FROM sites WHERE netboxSiteId IS NOT NULL OR (netboxSiteSlug IS NOT NULL AND netboxSiteSlug != '')")
@@ -705,7 +714,8 @@ router.get('/auto-sync-status', (req, res) => {
     enabled: cfg.autoSyncEnabled,
     intervalSec: cfg.syncIntervalSec,
     isRunning: isAutoSyncAllRunning,
-    lastAutoSyncAllAt
+    lastAutoSyncAllAt,
+    lastSkip: lastAutoSyncSkip
   });
 });
 

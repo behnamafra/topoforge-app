@@ -18,7 +18,7 @@ async function api(path, options = {}) {
   return data;
 }
 
-const when = (ts) => (ts ? new Date(ts).toLocaleString() : '-');
+const when = (ts) => (ts ? new Date(ts).toLocaleString([], { hour12: false }) : '-');
 
 function lastText(l) {
   if (!l) return null;
@@ -45,6 +45,26 @@ function LastBadge({ l }) {
       </div>
       <div className={`truncate ${bad ? 'text-red-300' : warn ? 'text-amber-200' : 'text-neutral-500'}`} title={lastText(l)}>{lastText(l)}</div>
     </div>
+  );
+}
+
+// 24-hour time without the browser's AM/PM (its time input follows the PC's locale and does not fit)
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+function TimeSelect({ value, disabled, onChange }) {
+  const [h, m] = String(value || '02:00').split(':');
+  const minutes = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+  if (!minutes.includes(m)) minutes.push(m);
+  minutes.sort();
+  return (
+    <span className="flex items-center gap-0.5" data-testid="schedule-time" title="24-hour time, server time zone">
+      <select className={inputCls} value={h} disabled={disabled} onChange={(e) => onChange(`${e.target.value}:${m}`)} data-testid="schedule-hour">
+        {HOURS.map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+      <span className="text-neutral-500">:</span>
+      <select className={inputCls} value={m} disabled={disabled} onChange={(e) => onChange(`${h}:${e.target.value}`)} data-testid="schedule-minute">
+        {minutes.map((x) => <option key={x} value={x}>{x}</option>)}
+      </select>
+    </span>
   );
 }
 
@@ -115,7 +135,7 @@ function Row({ s, onSaved, onToast }) {
               <option value="interval">Every N hours</option>
             </select>
             {d.mode !== 'interval' && (
-              <input type="time" className={`${inputCls} w-[92px]`} value={d.time} disabled={busy} onChange={(e) => setD({ ...d, time: e.target.value })} data-testid="schedule-time" />
+              <TimeSelect value={d.time} disabled={busy} onChange={(time) => setD({ ...d, time })} />
             )}
             {d.mode === 'interval' && (
               <label className="flex items-center gap-1 text-neutral-400">
@@ -255,7 +275,7 @@ export default function SchedulesTab({ onToast }) {
           Each site is read on its own schedule: the collector reads its targets, the <b className="text-neutral-200">Automatic</b> changes go to NetBox
           (when <i>Write automatic changes</i> is on and writing to NetBox is allowed in Changes), the rest waits in Changes, and the topology is updated.
           Devices that cannot be read and changes to review show up in <b className="text-neutral-200">Alerts</b>.
-          <div className="mt-1 text-neutral-500">Times are in the server's time zone: <b className="text-neutral-300" data-testid="server-tz">{data.timeZone}</b> (server time now {new Date(data.serverTime).toLocaleTimeString()}).</div>
+          <div className="mt-1 text-neutral-500">Times are in the server's time zone: <b className="text-neutral-300" data-testid="server-tz">{data.timeZone}</b> (server time now {new Date(data.serverTime).toLocaleTimeString([], { hour12: false })}).</div>
         </div>
       </div>
       <div className="overflow-x-auto">

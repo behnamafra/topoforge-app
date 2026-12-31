@@ -40,7 +40,7 @@ export function summaryText(sm = {}) {
   return parts.length ? parts.join(' · ') : 'no changes';
 }
 
-export default function SiteSyncStatus({ site, isAdmin, syncing, onSyncNow }) {
+export default function SiteSyncStatus({ site, isAdmin, syncing, onSyncNow, compact = false, showHow = true }) {
   const [st, setSt] = useState(null);
   const [auto, setAuto] = useState(null);
   const [open, setOpen] = useState(false);
@@ -103,29 +103,29 @@ export default function SiteSyncStatus({ site, isAdmin, syncing, onSyncNow }) {
   if (running) {
     Icon = Loader2;
     iconCls = 'text-cyan-300 animate-spin';
-    text = 'Updating topology from NetBox…';
+    text = compact ? 'Updating…' : 'Updating topology from NetBox…';
   } else if (never) {
     Icon = Clock;
     iconCls = 'text-neutral-500';
-    text = 'Topology not updated from NetBox yet';
+    text = compact ? 'Not updated yet' : 'Topology not updated from NetBox yet';
   } else if (failed) {
     Icon = AlertTriangle;
     iconCls = 'text-red-400';
     tone = 'text-red-200 border-red-500/50';
-    text = `Last update failed ${ago(st.lastAt, nowTs)}`;
+    text = `${compact ? "Update failed" : "Last update failed"} ${ago(st.lastAt, nowTs)}`;
   } else {
     if (late) {
       Icon = AlertTriangle;
       iconCls = 'text-amber-300';
       tone = 'text-amber-100 border-amber-500/40';
     }
-    text = `Topology updated ${ago(st.lastOkAt, nowTs)}`;
+    text = `${compact ? 'Updated' : 'Topology updated'} ${ago(st.lastOkAt, nowTs)}`;
   }
 
   const sm = st.summary || {};
   return (
-    <div className="absolute top-[68px] left-4 z-20 max-w-[min(460px,45vw)] text-xs" data-testid="site-sync-status">
-      <div className={`flex items-center gap-1.5 bg-[#252526]/95 backdrop-blur-md border rounded-xl pl-2.5 pr-1 py-1 shadow-xl ${tone}`}>
+    <div className="relative min-w-0 text-xs" data-testid="site-sync-status">
+      <div className={`flex items-center gap-1.5 h-10 bg-[#252526]/95 backdrop-blur-md border rounded-2xl pl-3 pr-1.5 shadow-2xl ${tone}`}>
         <Icon className={`w-3.5 h-3.5 shrink-0 ${iconCls}`} />
         <button
           type="button"
@@ -135,25 +135,25 @@ export default function SiteSyncStatus({ site, isAdmin, syncing, onSyncNow }) {
           data-testid="site-sync-text"
         >
           <span className="truncate">{text}</span>
-          {!running && !never && !failed && <span className="text-neutral-500 truncate hidden lg:inline">· {how(st)}</span>}
-          {open ? <ChevronUp className="w-3 h-3 text-neutral-500 shrink-0" /> : <ChevronDown className="w-3 h-3 text-neutral-500 shrink-0" />}
+          {showHow && !compact && !running && !never && !failed && <span className="text-neutral-500 truncate hidden lg:inline">· {how(st)}</span>}
+          {compact ? null : open ? <ChevronUp className="w-3 h-3 text-neutral-500 shrink-0" /> : <ChevronDown className="w-3 h-3 text-neutral-500 shrink-0" />}
         </button>
         {isAdmin && onSyncNow && (
           <button
             type="button"
             onClick={onSyncNow}
             disabled={running}
-            className="ml-1 flex items-center gap-1 px-2 py-0.5 rounded-lg text-emerald-300 hover:text-white hover:bg-emerald-500/15 disabled:opacity-50 shrink-0"
+            className="ml-1 flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-medium text-emerald-300 hover:text-white hover:bg-emerald-500/15 disabled:opacity-50 shrink-0"
             title="Sync this site from NetBox now (layout is kept)"
             data-testid="site-sync-now"
           >
             <RefreshCw className={`w-3 h-3 ${running ? 'animate-spin' : ''}`} />
-            <span>Sync now</span>
+            {!compact && <span>Sync now</span>}
           </button>
         )}
       </div>
       {open && (
-        <div className="mt-1.5 bg-[#252526]/97 backdrop-blur-md border border-neutral-700/80 rounded-xl px-3 py-2 shadow-xl text-neutral-300 space-y-1" data-testid="site-sync-detail">
+        <div className="absolute top-full left-0 mt-1.5 w-[360px] max-w-[80vw] bg-[#252526]/97 backdrop-blur-md border border-neutral-700/80 rounded-xl px-3 py-2 shadow-xl text-neutral-300 space-y-1" data-testid="site-sync-detail">
           {failed && <div className="text-red-300 break-words">{st.error || 'Unknown error'}</div>}
           <div className="flex justify-between gap-3"><span className="text-neutral-500">Last update</span><span>{when(st.lastAt)}{st.lastAt ? ` · ${failed ? 'failed' : 'OK'}` : ''}</span></div>
           {st.lastOkAt && <div className="flex justify-between gap-3"><span className="text-neutral-500">Last good update</span><span>{when(st.lastOkAt)}</span></div>}

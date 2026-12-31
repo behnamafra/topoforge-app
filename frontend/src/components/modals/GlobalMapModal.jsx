@@ -5,6 +5,8 @@ import {
 import { NODE_SIZE, ZONE_COLORS, resolveLinkStrokeColor, resolveLinkDashArray } from '../../constants/topology';
 import { getDeviceIconInnerSvg } from '../icons/DeviceIcons';
 import { apiFetch } from '../../api/client';
+import { buildParallelLinkMap, computeLinkGeometry } from '../../utils/linkGeometry';
+import { computeOrthoRoutes } from '../../utils/orthoRouter';
 
 /*
  * Network Map: every site on one canvas with all of its devices, the links inside each site and
@@ -235,6 +237,39 @@ export default function GlobalMapModal({
     }
     return m;
   }, [graph, positions]);
+
+  // 9.0.2: links inside a site are drawn with the style set on them in that site (straight, curved,
+  // 90°, LAG as a double line), at the map's scale; before, every one was a straight line
+  const intraGeom = useMemo(() => {
+    const out = new Map();
+    const parallel = buildParallelLinkMap(graph.intra.map((l) => l.link));
+    const half = ICON / 2;
+    const bySite = new Map();
+    graph.intra.forEach((l, i) => {
+      if (l.link.lineStyle !== 'orthogonal') return;
+      const a = devicePos.get(l.a), b = devicePos.get(l.b);
+      if (!a || !b || l.a === l.b) return;
+      if (!bySite.has(l.siteId)) bySite.set(l.siteId, []);
+      bySite.get(l.siteId).push({ id: `i${i}`, sourceId: l.a, targetId: l.b, source: { x: a.x - half, y: a.y - half }, target: { x: b.x - half, y: b.y - half }, srcLabel: '', dstLabel: '' });
+    });
+    for (const [siteId, entries] of bySite) {
+      const box = graph.boxes.get(siteId);
+      const others = (box?.devices || []).map((d) => devicePos.get(d.node.id) && { id: d.node.id, x: devicePos.get(d.node.id).x - half, y: devicePos.get(d.node.id).y - half }).filter(Boolean);
+      for (const [id, geom] of computeOrthoRoutes(entries, ICON, others)) out.set(id, geom);
+    }
+    graph.intra.forEach((l, i) => {
+      const key = `i${i}`;
+      if (out.has(key)) return;
+      const a = devicePos.get(l.a), b = devicePos.get(l.b);
+      if (!a || !b) return;
+      out.set(key, computeLinkGeometry({
+        x1: a.x, y1: a.y, x2: b.x, y2: b.y, sourceId: l.a, targetId: l.b,
+        lineStyle: l.link.lineStyle === 'orthogonal' ? 'straight' : l.link.lineStyle || 'straight',
+        parallelInfo: parallel[l.link.id]
+      }));
+    });
+    return out;
+  }, [graph, devicePos]);
 
   const bounds = useMemo(() => {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -532,13 +567,22 @@ export default function GlobalMapModal({
 
             {/* links inside sites */}
             {showIntra && graph.intra.map((l, i) => {
-              const a = devicePos.get(l.a);
-              const b = devicePos.get(l.b);
-              if (!a || !b) return null;
+              const geom = intraGeom.get(`i${i}`);
+              if (!geom) return null;
+              const dash = resolveLinkDashArray(l.link.dashStyle) === 'none' ? undefined : resolveLinkDashArray(l.link.dashStyle);
+              const stroke = resolveLinkStrokeColor(l.link);
+              const lag = l.link.type === 'port-channel' && geom.pcPath1 && geom.pcPath2;
               return (
-                <line key={`i${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={resolveLinkStrokeColor(l.link)} strokeWidth="1.4"
-                  strokeDasharray={resolveLinkDashArray(l.link.dashStyle) === 'none' ? undefined : resolveLinkDashArray(l.link.dashStyle)}
-                  opacity={0.75 * dim(`i${i}`)} />
+                <g key={`i${i}`} opacity={0.75 * dim(`i${i}`)} fill="none" stroke={stroke} strokeDasharray={dash} strokeLinejoin="round">
+                  {lag ? (
+                    <>
+                      <path d={geom.pcPath1} strokeWidth="1.2" />
+                      <path d={geom.pcPath2} strokeWidth="1.2" />
+                    </>
+                  ) : (
+                    <path d={geom.pathD} strokeWidth={l.link.type === 'port-channel' ? 2.2 : 1.4} />
+                  )}
+                </g>
               );
             })}
 

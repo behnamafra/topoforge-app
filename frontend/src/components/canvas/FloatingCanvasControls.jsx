@@ -19,6 +19,34 @@ import {
 } from 'lucide-react';
 import { PortChannelToolIcon } from '../icons/DeviceIcons';
 
+// 9.0.1: room left of the tool dock for the site's last update; below the dock when there is not enough
+function useLeadingSpace(dockRef, boundsRef, active) {
+  const [lead, setLead] = useState({ inline: true, compact: false, max: 0 });
+  useEffect(() => {
+    if (!active) return undefined;
+    const measure = () => {
+      const dock = dockRef.current?.getBoundingClientRect();
+      const box = boundsRef?.current?.getBoundingClientRect();
+      if (!dock || !box) return;
+      const space = Math.floor(dock.left - box.left - 24);
+      const next = space >= 330 ? { inline: true, compact: false, max: space }
+        : space >= 210 ? { inline: true, compact: true, max: space }
+        : { inline: false, compact: false, max: Math.max(220, Math.floor(box.right - dock.left - 16)) };
+      setLead((cur) => (cur.inline === next.inline && cur.compact === next.compact && cur.max === next.max ? cur : next));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    if (ro && boundsRef?.current) ro.observe(boundsRef.current);
+    if (ro && dockRef.current) ro.observe(dockRef.current);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [dockRef, boundsRef, active]);
+  return lead;
+}
+
 export default function FloatingCanvasControls({
   isAdmin,
   mode,
@@ -45,9 +73,13 @@ export default function FloatingCanvasControls({
     zabbixAlerts: true
   },
   onToggleLayer,
-  onResetLayers
+  onResetLayers,
+  leading = null,
+  boundsRef = null
 }) {
   const [layersMenuOpen, setLayersMenuOpen] = useState(false);
+  const dockRef = useRef(null);
+  const lead = useLeadingSpace(dockRef, boundsRef, Boolean(leading && isAdmin));
   const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const layersMenuRef = useRef(null);
   const layoutMenuRef = useRef(null);
@@ -79,11 +111,24 @@ export default function FloatingCanvasControls({
 
   return (
     <>
-      {/* Top-Center Floating Design Tool Dock (Admin Only) */}
+      {/* Top-Center Floating Design Tool Dock (Admin Only); 9.0.1: the site's last update sits in the same row */}
+      {(isAdmin || leading) && (
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        className="absolute top-4 left-1/2 -translate-x-1/2 z-30"
+      >
+      <div ref={dockRef} className="relative">
+      {leading && (
+        <div
+          className={!isAdmin ? '' : lead.inline ? 'absolute right-full top-0 mr-2' : 'absolute top-full left-0 mt-2'}
+          style={isAdmin && lead.max ? { maxWidth: `${lead.max}px`, width: 'max-content' } : undefined}
+        >
+          {isAdmin && React.isValidElement(leading) ? React.cloneElement(leading, { compact: lead.compact, showHow: !lead.inline || lead.max >= 440 }) : leading}
+        </div>
+      )}
       {isAdmin && (
         <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center bg-[#252526]/95 backdrop-blur-md border border-neutral-700/80 rounded-2xl p-1 shadow-2xl gap-1"
+          className="flex items-center bg-[#252526]/95 backdrop-blur-md border border-neutral-700/80 rounded-2xl p-1 shadow-2xl gap-1"
         >
           <button
             type="button"
@@ -274,6 +319,9 @@ export default function FloatingCanvasControls({
             <Redo2 className="w-3.5 h-3.5" />
           </button>
         </div>
+      )}
+      </div>
+      </div>
       )}
 
       {/* Bottom-Center Floating Viewport (Zoom) & Layer Visibility Dock */}

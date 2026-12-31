@@ -9,7 +9,8 @@ import {
   Trash2,
   Eye,
   Radar,
-  RefreshCw
+  RefreshCw,
+  PanelRight
 } from 'lucide-react';
 import { LINK_COLORS } from '../../constants/topology';
 
@@ -56,6 +57,7 @@ export default function CanvasContextMenu({
   onOpenWebSsh,
   onReadDevice,
   onRefreshDevice,
+  onShowDetails,
   onDeleteNode,
   onEditLink,
   onQuickUpdateLink,
@@ -85,7 +87,7 @@ export default function CanvasContextMenu({
   if (!menu) return null;
 
   const menuWidth = menu.type === 'link' ? 256 : 232;
-  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 410 : 225;
+  const estimatedHeight = menu.type === 'link' ? (isAdmin ? 310 : 120) : isAdmin ? 440 : 255;
   const left = Math.min(menu.x, Math.max(12, window.innerWidth - menuWidth - 12));
   const top = Math.min(menu.y, Math.max(12, window.innerHeight - estimatedHeight - 12));
 
@@ -123,6 +125,21 @@ export default function CanvasContextMenu({
 
         {/* Copy Actions */}
         <div className="py-1">
+          {/* 9.1.0: device panel */}
+          {onShowDetails && !isRemotePeer && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onShowDetails(node);
+              }}
+              className="w-full px-3.5 py-1.5 text-left text-sky-200 hover:bg-sky-500/15 flex items-center gap-2.5 transition-colors"
+              data-testid="menu-device-details"
+            >
+              <PanelRight className="w-3.5 h-3.5 text-sky-300" />
+              <span>Device details</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => handleCopy(node.name, 'Device Name')}

@@ -7,7 +7,20 @@ const {
   getZabbixSnapshot
 } = require('./zabbix.service');
 
+const panel = require('./devicepanel.service');
+
 const router = express.Router();
+
+// 9.1.0: device panel (every signed-in user, viewers too; read only)
+const panelRoute = (fn) => async (req, res) => {
+  try {
+    res.json(await fn(req));
+  } catch (err) {
+    res.status(err.statusCode || 502).json({ error: err.message });
+  }
+};
+router.get('/node/:nodeId/health', requireAuth, panelRoute((req) => panel.health(req.params.nodeId)));
+router.get('/node/:nodeId/history', requireAuth, panelRoute((req) => panel.history(req.params.nodeId, String(req.query.metric || 'cpu'), String(req.query.range || '1h'))));
 
 // Get Zabbix integration status, matched nodes & active triggers (All authenticated users)
 router.get('/status', requireAuth, (req, res) => {
