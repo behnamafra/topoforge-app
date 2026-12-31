@@ -59,6 +59,8 @@ export default function NodesLayer({
           hasZbxAlert ? `Zabbix [${zbxInfo.severityLabel.toUpperCase()}]: ${zbxInfo.triggers?.[0]?.description || 'Active trigger'}` : '',
           node.netboxIp ? `IP: ${node.netboxIp}` : '',
           node.netboxRack ? `Rack: ${node.netboxRack}` : '',
+          node.netboxSiteName ? `NetBox site: ${node.netboxSiteName}` : '',
+          node.missingSince ? 'No longer in NetBox' : '',
         ]
           .filter(Boolean)
           .join(' • ');
@@ -226,6 +228,17 @@ export default function NodesLayer({
                   <span>ZBX: {zbxInfo.severityLabel}</span>
                 </div>
               )}
+
+              {/* 9.4.0: custom sites: the NetBox site of the device, and devices gone from NetBox */}
+              {node.missingSince ? (
+                <div className="inline-flex px-1.5 py-0.2 rounded-full text-[9px] font-semibold bg-neutral-800/95 text-neutral-300 border border-neutral-600 shadow" title="This device is no longer in NetBox; it stays here until you delete it">
+                  not in NetBox
+                </div>
+              ) : node.netboxSiteName ? (
+                <div className="inline-flex px-1.5 py-0.2 rounded-full text-[9px] bg-violet-950/80 text-violet-200/90 border border-violet-500/30 shadow max-w-[150px] truncate" title={`NetBox site: ${node.netboxSiteName}`}>
+                  {node.netboxSiteName}
+                </div>
+              ) : null}
 
               {isRemotePeer && (
                 <button

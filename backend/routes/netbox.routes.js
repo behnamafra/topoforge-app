@@ -344,6 +344,8 @@ async function performSiteNetboxSyncUnlocked(siteId) {
     err.statusCode = 404;
     throw err;
   }
+  // 9.4.0: a custom site is refreshed read-only (names, IPs, status; gone devices and cables are marked)
+  if (site.kind === 'custom') return require('../services/customSite.service').refresh(site.id);
 
     let nbSiteId = site.netboxSiteId;
     if (!nbSiteId && site.netboxSiteSlug) {
@@ -664,8 +666,13 @@ async function syncAllNetboxLinkedSites() {
   lastAutoSyncSkip = '';
   try {
     const linkedSites = db
-      .prepare("SELECT id FROM sites WHERE netboxSiteId IS NOT NULL OR (netboxSiteSlug IS NOT NULL AND netboxSiteSlug != '')")
+      .prepare("SELECT id FROM sites WHERE COALESCE(kind, '') != 'custom' AND (netboxSiteId IS NOT NULL OR (netboxSiteSlug IS NOT NULL AND netboxSiteSlug != ''))")
       .all();
+    // 9.4.0: custom sites are refreshed too, at most once a minute each
+    const customSvc = require('../services/customSite.service');
+    for (const s of db.prepare("SELECT id FROM sites WHERE kind = 'custom'").all()) {
+      if (customSvc.dueForAuto(s.id)) linkedSites.push(s);
+    }
 
     for (const s of linkedSites) {
       try {

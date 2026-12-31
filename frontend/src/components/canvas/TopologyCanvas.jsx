@@ -96,7 +96,10 @@ export default function TopologyCanvas({
   netboxSyncing = false,
   onSyncSite,
   onReadDevice,
-  onRefreshDevice
+  onRefreshDevice,
+  onShowConnections,
+  onAddFromNetbox,
+  onSelectNodeById
 }) {
   const [contextMenu, setContextMenu] = useState(null);
 
@@ -448,7 +451,10 @@ export default function TopologyCanvas({
       {panelNode && (
         <DevicePanel
           node={panelNode}
+          nodes={nodes}
           isAdmin={isAdmin}
+          onSelectNode={onSelectNodeById}
+          onJumpToRemoteSite={onJumpToRemoteSite}
           onClose={closePanel}
           autoOpen={panelAuto}
           onToggleAuto={togglePanelAuto}
@@ -489,7 +495,7 @@ export default function TopologyCanvas({
         onToggleLayer={onToggleLayer}
         onResetLayers={onResetLayers}
         boundsRef={canvasWrapperRef}
-        leading={activeSite && (activeSite.netboxSiteId || activeSite.netboxSiteSlug) ? (
+        leading={activeSite && (activeSite.netboxSiteId || activeSite.netboxSiteSlug || activeSite.kind === 'custom') ? (
           <SiteSyncStatus site={activeSite} isAdmin={isAdmin} syncing={netboxSyncing} onSyncNow={onSyncSite} />
         ) : null}
       />
@@ -505,12 +511,30 @@ export default function TopologyCanvas({
         onReadDevice={onReadDevice}
         onRefreshDevice={onRefreshDevice}
         onShowDetails={(n) => setPanelForced(n.id)}
+        onShowConnections={activeSite?.kind === 'custom' ? onShowConnections : undefined}
         onDeleteNode={onDeleteNode}
         onEditLink={onEditLink}
         onQuickUpdateLink={onQuickUpdateLink}
         onDeleteLink={onDeleteLink}
         onToast={showToast}
       />
+
+      {/* 9.4.0: empty custom site */}
+      {activeSite?.kind === 'custom' && nodes.length === 0 && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+          <div className="pointer-events-auto max-w-sm text-center bg-neutral-900/90 backdrop-blur border border-violet-500/30 rounded-2xl px-6 py-5 shadow-2xl" data-testid="custom-empty">
+            <div className="text-sm font-semibold text-white">Custom site</div>
+            <p className="text-xs text-neutral-400 mt-1.5 leading-relaxed">
+              Add devices from any NetBox site, then right-click a device &gt; <span className="text-sky-300">Connections…</span> to choose which links to draw. Nothing is written to NetBox.
+            </p>
+            {isAdmin && onAddFromNetbox && (
+              <button type="button" onClick={onAddFromNetbox} className="mt-4 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium">
+                Add devices from NetBox
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Floating Mode Status Pill */}
       <div className="absolute bottom-5 right-6 pointer-events-none text-right z-30">

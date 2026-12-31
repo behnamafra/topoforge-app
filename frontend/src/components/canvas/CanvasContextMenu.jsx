@@ -10,7 +10,8 @@ import {
   Eye,
   Radar,
   RefreshCw,
-  PanelRight
+  PanelRight,
+  Cable
 } from 'lucide-react';
 import { LINK_COLORS } from '../../constants/topology';
 
@@ -58,6 +59,7 @@ export default function CanvasContextMenu({
   onReadDevice,
   onRefreshDevice,
   onShowDetails,
+  onShowConnections,
   onDeleteNode,
   onEditLink,
   onQuickUpdateLink,
@@ -220,6 +222,25 @@ export default function CanvasContextMenu({
                 </button>
               </>
             )}
+          </div>
+        )}
+
+        {/* 9.4.0: custom site: pick connections of this device from NetBox */}
+        {isAdmin && !isRemotePeer && node.netboxDeviceId && onShowConnections && (
+          <div className="py-1 border-t border-neutral-800">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onShowConnections(node);
+              }}
+              className="w-full px-3.5 py-1.5 text-left text-sky-200 hover:bg-sky-500/15 flex items-center gap-2.5 transition-colors"
+              title="Cabled interfaces of this device in NetBox; choose which links to draw"
+              data-testid="menu-connections"
+            >
+              <Cable className="w-3.5 h-3.5 text-sky-300" />
+              <span>Connections…</span>
+            </button>
           </div>
         )}
 

@@ -129,6 +129,9 @@ ensureColumn('nodes', 'missingSince', 'INTEGER DEFAULT NULL');
 ensureColumn('nodes', 'origin', "TEXT DEFAULT ''");
 ensureColumn('links', 'updatedAt', 'INTEGER DEFAULT 0');
 ensureColumn('links', 'missingSince', 'INTEGER DEFAULT NULL');
+// 9.4.0: custom sites (devices from any NetBox site, nothing written to NetBox)
+ensureColumn('sites', 'kind', "TEXT DEFAULT ''");
+ensureColumn('nodes', 'netboxSiteName', "TEXT DEFAULT ''");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS audit_logs (

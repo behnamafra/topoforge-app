@@ -4,6 +4,7 @@ const { requireAuth, requireAdmin } = require('../middleware/auth');
 const { syncLinkCableToNetbox, deleteLinkCableFromNetbox, createDeviceInNetbox, checkDeviceNameInNetbox } = require('../services/netbox.service');
 
 const siteSync = require('../services/siteSync.service');
+const customSites = require('../services/customSite.service');
 const router = express.Router();
 
 // Track last topology edit timestamp so Background Auto-Sync pauses during active editing.
@@ -54,14 +55,17 @@ router.get('/sites/sync-status', requireAuth, (req, res) => {
 
 router.post('/sites', requireAuth, requireAdmin, (req, res) => {
   const { id, name, createdAt, netboxSiteSlug = '', netboxSiteId = null } = req.body;
-  db.prepare('INSERT INTO sites (id, name, createdAt, netboxSiteSlug, netboxSiteId) VALUES (?, ?, ?, ?, ?)').run(
+  // 9.4.0: a custom site is never linked to a NetBox site
+  const kind = req.body.kind === customSites.KIND ? customSites.KIND : '';
+  db.prepare('INSERT INTO sites (id, name, createdAt, netboxSiteSlug, netboxSiteId, kind) VALUES (?, ?, ?, ?, ?, ?)').run(
     id,
     name,
     createdAt,
-    netboxSiteSlug,
-    netboxSiteId
+    kind ? '' : netboxSiteSlug,
+    kind ? null : netboxSiteId,
+    kind
   );
-  res.json({ success: true });
+  res.json({ success: true, site: db.prepare('SELECT * FROM sites WHERE id = ?').get(id) });
 });
 
 router.put('/sites/:id', requireAuth, requireAdmin, (req, res) => {
@@ -80,13 +84,15 @@ router.delete('/sites/:id', requireAuth, requireAdmin, (req, res) => {
 
   const deleteSiteTx = db.transaction((siteId) => {
     const siteRow = db.prepare('SELECT * FROM sites WHERE id = ?').get(siteId);
+    // 9.4.0: a custom site holds copies of devices of other sites: deleting it touches nothing else
+    const isCustom = siteRow?.kind === customSites.KIND;
     const siteNodes = db.prepare('SELECT * FROM nodes WHERE siteId = ?').all(siteId);
     const siteNodeIds = siteNodes.map((n) => n.id);
     const siteNodeNames = siteNodes.map((n) => (n.name || '').trim().toLowerCase()).filter(Boolean);
     const siteNbDeviceIds = siteNodes.map((n) => n.netboxDeviceId).filter(Boolean);
 
     // Find all remote_peer nodes in OTHER sites that point to this deleted site or any of its devices
-    const otherPeers = db.prepare("SELECT * FROM nodes WHERE siteId != ? AND type = 'remote_peer'").all(siteId);
+    const otherPeers = isCustom ? [] : db.prepare("SELECT * FROM nodes WHERE siteId != ? AND type = 'remote_peer'").all(siteId);
     for (const peer of otherPeers) {
       const pointsToSite =
         (peer.remoteSiteId && peer.remoteSiteId === siteId) ||
@@ -120,6 +126,19 @@ router.delete('/sites/:id', requireAuth, requireAdmin, (req, res) => {
   try { siteSync.forget(req.params.id); } catch (_) { /* ignore */ }
   res.json({ success: true, deletedLinkIds, deletedNodeIds });
 });
+
+// --- 9.4.0: custom sites (devices from any NetBox site; nothing is written to NetBox) ---
+const customRoute = (fn) => async (req, res) => {
+  try {
+    res.json(await fn(req));
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ error: err.message });
+  }
+};
+router.get('/sites/:id/custom/search', requireAuth, requireAdmin, customRoute((req) => customSites.search(req.params.id, req.query.q)));
+router.post('/sites/:id/custom/devices', requireAuth, requireAdmin, customRoute((req) => customSites.addDevices(req.params.id, req.body || {})));
+router.get('/sites/:id/custom/nodes/:nodeId/connections', requireAuth, requireAdmin, customRoute((req) => customSites.connections(req.params.id, req.params.nodeId)));
+router.post('/sites/:id/custom/nodes/:nodeId/connections', requireAuth, requireAdmin, customRoute((req) => customSites.addConnections(req.params.id, req.params.nodeId, req.body || {})));
 
 // --- Nodes ---
 router.get('/nodes', requireAuth, (req, res) => {
@@ -173,6 +192,10 @@ router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
   let finalNbModel = netboxModel;
   let netboxSync = { status: 'skipped' };
 
+  const inCustomSite = customSites.isCustomSite(siteId);
+  if (inCustomSite && createInNetbox && createInNetbox.enabled) {
+    return res.status(400).json({ error: 'A custom site never writes to NetBox. Use "Add from NetBox" for devices that are in NetBox.' });
+  }
   if (createInNetbox && createInNetbox.enabled && type !== 'remote_peer') {
     try {
       const nbResult = await createDeviceInNetbox({
@@ -218,7 +241,9 @@ router.post('/nodes', requireAuth, requireAdmin, async (req, res) => {
       if (nbCheck.exists) {
         const first = nbCheck.matches[0];
         return res.status(409).json({
-          error: `Device "${cleanName}" already exists in NetBox (Site: ${first.siteName}, ID #${first.id}).`
+          error: inCustomSite
+            ? `Device "${cleanName}" is in NetBox (Site: ${first.siteName}). Use "Add from NetBox" to add it with its connections.`
+            : `Device "${cleanName}" already exists in NetBox (Site: ${first.siteName}, ID #${first.id}).`
         });
       }
     } catch (_) {
@@ -312,9 +337,12 @@ router.delete('/nodes/:id', requireAuth, requireAdmin, async (req, res) => {
   const deletedNodeIds = [req.params.id];
   const affectedSiteIds = new Set();
 
+  let customDelete = false;
   const deleteNodeTx = db.transaction((nodeId) => {
     const targetNode = db.prepare('SELECT * FROM nodes WHERE id = ?').get(nodeId);
-    if (targetNode) {
+    // 9.4.0: in a custom site only this node and its links go; no peers elsewhere, no NetBox sync
+    customDelete = Boolean(targetNode && customSites.isCustomSite(targetNode.siteId));
+    if (targetNode && !customDelete) {
       affectedSiteIds.add(targetNode.siteId);
       if (targetNode.remoteSiteId) affectedSiteIds.add(targetNode.remoteSiteId);
 
@@ -352,7 +380,7 @@ router.delete('/nodes/:id', requireAuth, requireAdmin, async (req, res) => {
 
   const syncedSites = [];
   const netboxRouter = getNetboxRouter();
-  if (netboxRouter && typeof netboxRouter.performSiteNetboxSync === 'function') {
+  if (!customDelete && netboxRouter && typeof netboxRouter.performSiteNetboxSync === 'function') {
     for (const sId of affectedSiteIds) {
       try {
         const syncRes = await netboxRouter.performSiteNetboxSync(sId, { trigger: 'manual', by: req.user?.username || '' });
@@ -370,7 +398,7 @@ router.get('/links', requireAuth, (req, res) => {
 });
 
 router.post('/links', requireAuth, requireAdmin, async (req, res) => {
-  const {
+  let {
     id,
     siteId,
     sourceId,
@@ -388,6 +416,9 @@ router.post('/links', requireAuth, requireAdmin, async (req, res) => {
     sourceMemberPorts = '',
     targetMemberPorts = ''
   } = req.body;
+  // 9.4.0: links drawn by hand in a custom site stay in TopoForge (dashed unless a style was chosen)
+  const inCustomSite = customSites.isCustomSite(siteId);
+  if (inCustomSite && !netboxCableId && dashStyle === 'solid' && !req.body.keepSolid) dashStyle = 'dashed';
 
   db.prepare(`
     INSERT INTO links (id, siteId, sourceId, targetId, type, sourcePort, targetPort, capacity, label, netboxCableId, lineStyle, color, dashStyle, usedBandwidth, sourceMemberPorts, targetMemberPorts)
@@ -400,7 +431,7 @@ router.post('/links', requireAuth, requireAdmin, async (req, res) => {
 
   try {
     const createdLink = db.prepare('SELECT * FROM links WHERE id = ?').get(id);
-    netboxSync = await syncLinkCableToNetbox(createdLink);
+    netboxSync = inCustomSite ? { status: 'skipped', reason: 'custom_site' } : await syncLinkCableToNetbox(createdLink);
     if (netboxSync.cableId) {
       finalCableId = netboxSync.cableId;
       const allCableIdsStr = Array.isArray(netboxSync.cableIds) ? netboxSync.cableIds.join(',') : String(finalCableId);
@@ -442,7 +473,9 @@ router.put('/links/:id', requireAuth, requireAdmin, async (req, res) => {
   let finalCableId = updatedLink?.netboxCableId || null;
   let netboxSync = { status: 'skipped' };
 
-  if (updatedLink) {
+  if (updatedLink && customSites.isCustomSite(updatedLink.siteId)) {
+    netboxSync = { status: 'skipped', reason: 'custom_site' };
+  } else if (updatedLink) {
     try {
       netboxSync = await syncLinkCableToNetbox(updatedLink);
       if (netboxSync.cableId) {
@@ -463,7 +496,9 @@ router.delete('/links/:id', requireAuth, requireAdmin, async (req, res) => {
   db.prepare('DELETE FROM links WHERE id = ?').run(req.params.id);
 
   let netboxSync = { status: 'skipped' };
-  if (existingLink?.netboxCableId || existingLink?.netboxCableIds || existingLink?.type === 'port-channel') {
+  if (existingLink && customSites.isCustomSite(existingLink.siteId)) {
+    netboxSync = { status: 'skipped', reason: 'custom_site' };
+  } else if (existingLink?.netboxCableId || existingLink?.netboxCableIds || existingLink?.type === 'port-channel') {
     try {
       netboxSync = await deleteLinkCableFromNetbox(existingLink);
     } catch (err) {

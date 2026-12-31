@@ -266,14 +266,15 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
 
   // --- Site CRUD ---
   const createSite = useCallback(
-    async (rawName) => {
+    async (rawName, kind = '') => {
       if (!isAdmin) return null;
       const name = (rawName || '').trim() || `Site ${sites.length + 1}`;
-      const site = { id: generateId(), name, createdAt: Date.now() };
+      // 9.4.0: kind 'custom' = devices from any NetBox site, nothing written to NetBox
+      const site = { id: generateId(), name, createdAt: Date.now(), kind: kind === 'custom' ? 'custom' : '' };
 
       setSites((prev) => [...prev, site]);
       setActiveSiteId(site.id);
-      showToast?.(`Created site "${name}"`);
+      showToast?.(site.kind === 'custom' ? `Created custom site "${name}": add devices from NetBox` : `Created site "${name}"`);
 
       await apiFetch('/sites', { method: 'POST', body: JSON.stringify(site) }).catch(() => {});
       return site;
@@ -574,7 +575,8 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         label: linkType === 'port-channel' ? `Po${poCount}` : '',
         lineStyle: 'straight',
         color: '',
-        dashStyle: 'solid',
+        // 9.4.0: hand-drawn links in a custom site are not in NetBox: dashed
+        dashStyle: activeSite?.kind === 'custom' ? 'dashed' : 'solid',
         usedBandwidth: '',
         sourceMemberPorts: '',
         targetMemberPorts: ''
@@ -590,7 +592,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
       }
       return link;
     },
-    [isAdmin, activeSiteId, activeLinks]
+    [isAdmin, activeSiteId, activeLinks, activeSite?.kind]
   );
 
   const updateLinkDetails = useCallback(
@@ -928,7 +930,7 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
   );
 
   const syncActiveSiteWithNetbox = useCallback(async () => {
-    if (!isAdmin || !activeSite || (!activeSite.netboxSiteId && !activeSite.netboxSiteSlug)) return;
+    if (!isAdmin || !activeSite || (!activeSite.netboxSiteId && !activeSite.netboxSiteSlug && activeSite.kind !== 'custom')) return;
     setNetboxSyncing(true);
     try {
       const resp = await apiFetch(`/netbox/sync-site/${activeSite.id}`, { method: 'POST' });
@@ -944,7 +946,9 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
         });
         return updated;
       });
-      showToast?.(`Synced "${activeSite.name}" with NetBox (Manual layout preserved)`);
+      showToast?.(data.custom
+        ? `Refreshed "${activeSite.name}" from NetBox${data.missingNodes || data.missingLinks ? `: ${data.missingNodes || 0} device(s) and ${data.missingLinks || 0} link(s) no longer in NetBox (kept, marked)` : ''}`
+        : `Synced "${activeSite.name}" with NetBox (Manual layout preserved)`);
     } catch (err) {
       showToast?.(`Sync error: ${err.message}`);
     } finally {
@@ -981,7 +985,45 @@ export function useTopology({ currentUser, isAdmin, showToast }) {
     }
   }, [isAdmin, showToast]);
 
+  // 9.4.0: custom sites - add devices from NetBox and their connections (nothing is written to NetBox)
+  const mergeCustomResult = useCallback((addedNodes = [], addedLinks = []) => {
+    if (addedNodes.length) {
+      setNodes((prev) => [...prev.filter((n) => !addedNodes.some((a) => a.id === n.id)), ...addedNodes]);
+      setLocalNodePositions((prev) => {
+        const updated = { ...prev };
+        addedNodes.forEach((n) => { updated[n.id] = { x: n.x, y: n.y }; });
+        return updated;
+      });
+    }
+    if (addedLinks.length) {
+      setLinks((prev) => [...prev.filter((l) => !addedLinks.some((a) => a.id === l.id)), ...addedLinks.map((l) => ({
+        type: 'standard', sourcePort: '', targetPort: '', capacity: '', label: '', lineStyle: 'straight', color: '', dashStyle: 'solid',
+        usedBandwidth: '', sourceMemberPorts: '', targetMemberPorts: '', ...l
+      }))]);
+    }
+  }, []);
+
+  const customAddDevices = useCallback(async (siteId, deviceIds, at = {}) => {
+    if (!isAdmin) return null;
+    const resp = await apiFetch(`/sites/${siteId}/custom/devices`, { method: 'POST', body: JSON.stringify({ deviceIds, x: at.x, y: at.y }) });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    mergeCustomResult(data.added || [], []);
+    return data;
+  }, [isAdmin, mergeCustomResult]);
+
+  const customAddConnections = useCallback(async (siteId, nodeId, keys) => {
+    if (!isAdmin) return null;
+    const resp = await apiFetch(`/sites/${siteId}/custom/nodes/${nodeId}/connections`, { method: 'POST', body: JSON.stringify({ keys }) });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+    mergeCustomResult(data.nodes || [], data.links || []);
+    return data;
+  }, [isAdmin, mergeCustomResult]);
+
   return {
+    customAddDevices,
+    customAddConnections,
     sites,
     nodes,
     links,

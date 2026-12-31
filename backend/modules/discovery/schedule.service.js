@@ -77,7 +77,8 @@ function toPublic(site, r) {
 }
 
 function list() {
-  const sites = db.prepare('SELECT id, name FROM sites ORDER BY name COLLATE NOCASE').all();
+  // 9.4.0: custom sites have no NetBox site of their own: nothing to schedule
+  const sites = db.prepare("SELECT id, name FROM sites WHERE COALESCE(kind, '') != 'custom' ORDER BY name COLLATE NOCASE").all();
   const rows = new Map(db.prepare('SELECT * FROM discovery_schedules').all().map((r) => [r.site_id, r]));
   return {
     schedules: sites.map((s) => toPublic(s, rows.get(s.id))),
@@ -87,7 +88,7 @@ function list() {
 }
 
 function update(siteId, body = {}, username = '') {
-  const site = db.prepare('SELECT id, name FROM sites WHERE id = ?').get(String(siteId));
+  const site = db.prepare("SELECT id, name FROM sites WHERE id = ? AND COALESCE(kind, '') != 'custom'").get(String(siteId));
   if (!site) throw new DiscoveryError('Site not found', 404);
   const cur = db.prepare('SELECT * FROM discovery_schedules WHERE site_id = ?').get(site.id);
   let s;

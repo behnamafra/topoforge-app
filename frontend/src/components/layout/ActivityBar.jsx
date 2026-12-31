@@ -139,9 +139,9 @@ export const pokeActivity = () => window.dispatchEvent(new Event('topoforge:acti
 export default function ActivityBar({ onOpen }) {
   const [data, setData] = useState(null);
   // 9.1.0: stay left of the device panel while it is open
-  const [panelOpen, setPanelOpen] = useState(() => Boolean(window.__topoforgeDevicePanelOpen));
+  const [panelOpen, setPanelOpen] = useState(() => window.__topoforgeDevicePanelOpen || false);
   useEffect(() => {
-    const on = (e) => setPanelOpen(Boolean(e.detail?.open));
+    const on = (e) => setPanelOpen(e.detail?.open ? e.detail.width || 360 : false);
     window.addEventListener('topoforge:device-panel', on);
     return () => window.removeEventListener('topoforge:device-panel', on);
   }, []);
@@ -205,7 +205,7 @@ export default function ActivityBar({ onOpen }) {
   };
 
   return (
-    <div style={panelOpen ? { right: '392px' } : undefined} className="fixed bottom-4 right-4 z-[150] w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-neutral-700 bg-[#1b1b1e]/95 backdrop-blur-md shadow-2xl text-xs" data-testid="activity-bar">
+    <div style={panelOpen ? { right: `${(Number(panelOpen) || 360) + 32}px` } : undefined} className="fixed bottom-4 right-4 z-[150] w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-neutral-700 bg-[#1b1b1e]/95 backdrop-blur-md shadow-2xl text-xs" data-testid="activity-bar">
       <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-3 py-2 text-neutral-200">
         {activeCount ? <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" /> : <Activity className="w-3.5 h-3.5 text-neutral-400" />}
         <span className="font-medium">Activity</span>

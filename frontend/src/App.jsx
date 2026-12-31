@@ -40,6 +40,7 @@ import NetboxModal from './components/modals/NetboxModal';
 import UsersModal from './components/modals/UsersModal';
 import QuickSearchModal from './components/modals/QuickSearchModal';
 import SiteModals from './components/modals/SiteModals';
+import { AddFromNetboxModal, ConnectionsModal } from './components/modals/CustomSiteModals';
 import MultiSiteOverviewModal from './components/modals/MultiSiteOverviewModal';
 import GlobalMapModal from './components/modals/GlobalMapModal';
 
@@ -206,6 +207,10 @@ export default function App() {
   // Modals State
   const [showSiteModal, setShowSiteModal] = useState(false);
   const [newSiteName, setNewSiteName] = useState('');
+  const [newSiteKind, setNewSiteKind] = useState('');
+  // 9.4.0: custom sites
+  const [customAddOpen, setCustomAddOpen] = useState(false);
+  const [connectionsNode, setConnectionsNode] = useState(null);
   const [editingSite, setEditingSite] = useState(null);
   const [siteToDelete, setSiteToDelete] = useState(null);
   const [editingNode, setEditingNode] = useState(null);
@@ -1659,6 +1664,8 @@ export default function App() {
         editingZone ||
         editingAnnotation ||
         showSiteModal ||
+        customAddOpen ||
+        connectionsNode ||
         showNetboxModal ||
         showUsersModal ||
         showQuickSearch ||
@@ -1751,6 +1758,8 @@ export default function App() {
     editingZone,
     editingAnnotation,
     showSiteModal,
+    customAddOpen,
+    connectionsNode,
     showNetboxModal,
     showUsersModal,
     showQuickSearch,
@@ -1886,6 +1895,7 @@ export default function App() {
           await topology.syncActiveSiteWithNetbox();
           undoRedo.clearSiteHistory(activeSiteId);
         }}
+        onAddFromNetbox={isAdmin ? () => setCustomAddOpen(true) : undefined}
         onOpenAlerts={() => {
           setDiscoveryTab((t) => ({ tab: 'alerts', key: t.key + 1 }));
           setDiscoveryModalOpen(true);
@@ -2080,6 +2090,9 @@ export default function App() {
             undoRedo.clearSiteHistory(activeSiteId);
           } : undefined}
           onReadDevice={isAdmin ? handleReadDevice : undefined}
+          onSelectNodeById={(n) => handleQuickSearchSelect({ kind: 'node', item: n, siteId: n.siteId })}
+          onShowConnections={isAdmin ? (node) => setConnectionsNode(node) : undefined}
+          onAddFromNetbox={isAdmin ? () => setCustomAddOpen(true) : undefined}
           onRefreshDevice={isAdmin ? async (node) => {
             await topology.refreshNodeFromNetbox(node);
             undoRedo.clearSiteHistory(node.siteId);
@@ -2151,20 +2164,56 @@ export default function App() {
         }}
         onClose={() => setShowMultiSiteOverview(false)}
       />
+      <AddFromNetboxModal
+        open={customAddOpen && isAdmin && activeSite?.kind === 'custom'}
+        site={activeSite}
+        showToast={showToast}
+        onClose={() => setCustomAddOpen(false)}
+        onAdd={async (deviceIds, { openConnections } = {}) => {
+          let at = { x: 300, y: 220 };
+          const rect = canvasWrapperRef.current?.getBoundingClientRect();
+          if (rect) at = getScaledCoordinates(rect.left + rect.width / 2 - NODE_SIZE / 2, rect.top + rect.height / 2 - NODE_SIZE / 2);
+          const data = await topology.customAddDevices(activeSite.id, deviceIds, { x: Math.max(20, Math.round(at.x)), y: Math.max(20, Math.round(at.y)) });
+          undoRedo.clearSiteHistory(activeSite.id);
+          if (data?.added?.length === 1) {
+            setSelectedNodeIds([data.added[0].id]);
+            if (openConnections) setTimeout(() => setConnectionsNode(data.added[0]), 50);
+          }
+          return data;
+        }}
+      />
+      <ConnectionsModal
+        open={Boolean(connectionsNode) && isAdmin && activeSite?.kind === 'custom'}
+        site={activeSite}
+        node={connectionsNode}
+        showToast={showToast}
+        onClose={() => setConnectionsNode(null)}
+        onAdd={async (keys) => {
+          const data = await topology.customAddConnections(activeSite.id, connectionsNode.id, keys);
+          undoRedo.clearSiteHistory(activeSite.id);
+          return data;
+        }}
+      />
       <SiteModals
         showCreate={showSiteModal && isAdmin}
         newSiteName={newSiteName}
         setNewSiteName={setNewSiteName}
+        newSiteKind={newSiteKind}
+        setNewSiteKind={setNewSiteKind}
         onCreateSite={(e) => {
           e.preventDefault();
-          topology.createSite(newSiteName);
+          topology.createSite(newSiteName, newSiteKind).then((site) => {
+            if (site?.kind === 'custom') setCustomAddOpen(true);
+          });
           setShowSiteModal(false);
           setNewSiteName('');
+          setNewSiteKind('');
           clearAllSelections();
         }}
         onCloseCreate={() => {
           setShowSiteModal(false);
           setNewSiteName('');
+          setNewSiteKind('');
         }}
         editingSite={isAdmin ? editingSite : null}
         setEditingSite={setEditingSite}

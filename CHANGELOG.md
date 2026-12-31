@@ -1,5 +1,27 @@
 # Changelog
 
+## 9.4.0 - 2026-12-31
+
+### Added
+- Custom sites: a topology drawn by hand from devices of every NetBox site. Add devices by search,
+  then pick which of a device's NetBox connections (cables, LAGs, patch-panel paths) to draw. Nothing
+  is written to NetBox; manual devices and dashed manual links are allowed; devices and cables gone
+  from NetBox are marked, not removed.
+
+## 9.3.0 - 2026-12-31
+
+### Added
+- Device panel: item mapping per Zabbix template for custom templates (Zabbix > Device panel items,
+  with an item browser), acknowledge problems from the panel (message, close when allowed), and a
+  resizable panel width.
+
+## 9.2.0 - 2026-12-31
+
+### Added
+- Device panel: Interfaces from Zabbix (traffic, utilisation, status, errors, search and filters,
+  In / Out chart for 1 h / 24 h / 7 d) and Links (neighbours, ports, LAG, live traffic of the local
+  port; click to select the neighbour).
+
 ## 9.1.0 - 2026-12-31
 
 ### Added

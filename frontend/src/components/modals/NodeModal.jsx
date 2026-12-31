@@ -73,7 +73,8 @@ export default function NodeModal({
 }) {
   const isNew = Boolean(node?.isNew);
   const isNetboxConfigured = Boolean(netboxConfig?.url && netboxConfig?.hasToken);
-  const canRegisterNetbox = isAdmin && isNew && node?.type !== 'remote_peer' && isNetboxConfigured;
+  // 9.4.0: a custom site never writes to NetBox
+  const canRegisterNetbox = isAdmin && isNew && node?.type !== 'remote_peer' && isNetboxConfigured && activeSite?.kind !== 'custom';
 
   const [registerInNetbox, setRegisterInNetbox] = useState(false);
   const [nbMetadata, setNbMetadata] = useState(cachedNetboxMetadata);

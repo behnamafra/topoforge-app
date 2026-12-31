@@ -523,7 +523,19 @@ function resolveEffectiveNetboxNode(rawNode) {
   return null;
 }
 
+// 9.4.0: links of a custom site never touch NetBox (second line of defence after the routes)
+function inCustomSite(siteId) {
+  if (!siteId) return false;
+  try {
+    const row = db.prepare('SELECT kind FROM sites WHERE id = ?').get(String(siteId));
+    return Boolean(row && row.kind === 'custom');
+  } catch (_) {
+    return false;
+  }
+}
+
 async function syncLinkCableToNetbox(link) {
+  if (link && inCustomSite(link.siteId)) return { status: 'skipped', reason: 'custom_site' };
   const cfg = getNetboxConfig();
   if (!cfg.url || !cfg.token) {
     return { status: 'skipped', reason: 'netbox_not_configured' };
@@ -681,6 +693,7 @@ async function syncLinkCableToNetbox(link) {
 // Delete one or multiple NetBox cables when a link or Port-Channel is deleted in TopoForge
 async function deleteLinkCableFromNetbox(cableInput) {
   if (!cableInput) return { status: 'skipped' };
+  if (inCustomSite(cableInput.siteId)) return { status: 'skipped', reason: 'custom_site' };
 
   const cfg = getNetboxConfig();
   if (!cfg.url || !cfg.token) {

@@ -4,6 +4,8 @@ export default function SiteModals({
   showCreate,
   newSiteName,
   setNewSiteName,
+  newSiteKind = '',
+  setNewSiteKind,
   onCreateSite,
   onCloseCreate,
   editingSite,
@@ -29,6 +31,28 @@ export default function SiteModals({
                 onChange={(e) => setNewSiteName(e.target.value)}
                 className="w-full px-4 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white placeholder-neutral-500 focus:outline-none focus:border-blue-500"
               />
+              {/* 9.4.0: site type */}
+              {setNewSiteKind && (
+                <div className="flex flex-col gap-2" data-testid="site-kind">
+                  {[
+                    ['', 'Normal site', 'Draw freely; links between NetBox devices become cables in NetBox, or import a NetBox site.'],
+                    ['custom', 'Custom site', 'Pick devices from every NetBox site and draw their connections. Nothing is written to NetBox.']
+                  ].map(([value, label, hint]) => (
+                    <label
+                      key={value || 'normal'}
+                      className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                        newSiteKind === value ? 'border-blue-500/70 bg-blue-500/10' : 'border-neutral-800 hover:border-neutral-700'
+                      }`}
+                    >
+                      <input type="radio" name="site-kind" className="mt-0.5" checked={newSiteKind === value} onChange={() => setNewSiteKind(value)} />
+                      <span>
+                        <span className="block text-sm text-white">{label}</span>
+                        <span className="block text-[11px] text-neutral-400 leading-snug">{hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
               <div className="flex justify-end gap-3 mt-2">
                 <button
                   type="button"

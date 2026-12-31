@@ -28,7 +28,8 @@ import {
   Radar,
   ShieldCheck,
   BellRing,
-  Map as MapIcon
+  Map as MapIcon,
+  PlusSquare
 } from 'lucide-react';
 import pkg from '../../../package.json';
 
@@ -48,6 +49,7 @@ export default function Navbar({
   netboxSyncing,
   onOpenNetbox,
   onSyncNetbox,
+  onAddFromNetbox,
   onOpenAlerts,
   zabbixData,
   onOpenZabbix,
@@ -124,7 +126,7 @@ export default function Navbar({
             className="flex items-center gap-2 px-3 py-1.5 bg-[#1e1e1e] hover:bg-neutral-800 border border-neutral-800 hover:border-neutral-700 rounded-lg text-xs font-medium text-white transition-colors max-w-[220px]"
             title="Switch or manage sites"
           >
-            <span className="w-2 h-2 rounded-full bg-blue-400 shrink-0" />
+            <span className={`w-2 h-2 rounded-full shrink-0 ${activeSite?.kind === 'custom' ? 'bg-violet-400' : 'bg-blue-400'}`} />
             <span className="truncate">{activeSite?.name || 'Select Site'}</span>
             <ChevronDown className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
           </button>
@@ -164,6 +166,11 @@ export default function Navbar({
                           {site.netboxSiteSlug && (
                             <div className="text-[10px] text-cyan-400/80 font-mono truncate">
                               NetBox: {site.netboxSiteSlug}
+                            </div>
+                          )}
+                          {site.kind === 'custom' && (
+                            <div className="text-[10px] text-violet-300/90 truncate" title="Devices from any NetBox site; nothing is written to NetBox">
+                              Custom · read-only NetBox
                             </div>
                           )}
                         </div>
@@ -280,12 +287,23 @@ export default function Navbar({
                 <span className="hidden lg:inline">NetBox</span>
               </button>
 
-              {(activeSite?.netboxSiteSlug || activeSite?.netboxSiteId) && (
+              {activeSite?.kind === 'custom' && onAddFromNetbox && (
+                <button
+                  onClick={onAddFromNetbox}
+                  className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-violet-200 hover:text-white hover:bg-violet-500/15 rounded-md transition-colors"
+                  title="Add devices from any NetBox site to this custom site (NetBox is not changed)"
+                  data-testid="custom-add-button"
+                >
+                  <PlusSquare className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Add devices</span>
+                </button>
+              )}
+              {(activeSite?.netboxSiteSlug || activeSite?.netboxSiteId || activeSite?.kind === 'custom') && (
                 <button
                   onClick={onSyncNetbox}
                   disabled={netboxSyncing}
                   className="flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-300 hover:text-white hover:bg-emerald-500/15 rounded-md transition-colors disabled:opacity-50"
-                  title="Re-sync devices, statuses & cables from NetBox"
+                  title={activeSite?.kind === 'custom' ? 'Refresh names, IPs, status and cables from NetBox (read only; nothing is removed)' : 'Re-sync devices, statuses & cables from NetBox'}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${netboxSyncing ? 'animate-spin' : ''}`} />
                   <span className="hidden xl:inline">Sync</span>

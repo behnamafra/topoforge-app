@@ -115,7 +115,9 @@ export default function LinksLayer({
               : endpointMaxPriority >= 2
               ? '#f59e0b'
               : null;
-          const strokeColor = linkAlertStroke || resolveLinkStrokeColor(link);
+          // 9.4.0: a cable that is gone from NetBox (custom sites keep the link, marked)
+          const goneFromNetbox = Boolean(link.missingSince);
+          const strokeColor = linkAlertStroke || (goneFromNetbox ? '#71717a' : resolveLinkStrokeColor(link));
           const dashArray = resolveLinkDashArray(link.dashStyle);
 
           const centerParts = [];
@@ -142,6 +144,7 @@ export default function LinksLayer({
           } else if (link.usedBandwidth) {
             centerParts.push(`${link.usedBandwidth} used`);
           }
+          if (goneFromNetbox) centerParts.push('not in NetBox');
           const centerBadgeText = centerParts.join(' • ');
 
           return (

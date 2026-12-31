@@ -20,6 +20,13 @@ const panelRoute = (fn) => async (req, res) => {
   }
 };
 router.get('/node/:nodeId/health', requireAuth, panelRoute((req) => panel.health(req.params.nodeId)));
+router.get('/node/:nodeId/interfaces', requireAuth, panelRoute((req) => panel.interfaces(req.params.nodeId)));
+router.get('/node/:nodeId/interface-history', requireAuth, panelRoute((req) => panel.interfaceHistory(req.params.nodeId, String(req.query.key || ''), String(req.query.range || '1h'))));
+// 9.3.0: item mapping, item browser, acknowledge (admins)
+router.get('/panel-items', requireAuth, requireAdmin, panelRoute(() => panel.getItemMap()));
+router.put('/panel-items', requireAuth, requireAdmin, panelRoute((req) => panel.setItemMap(req.body || {})));
+router.get('/node/:nodeId/items', requireAuth, requireAdmin, panelRoute((req) => panel.browseItems(req.params.nodeId, req.query.q)));
+router.post('/problems/:eventId/ack', requireAuth, requireAdmin, panelRoute((req) => panel.acknowledge(req.params.eventId, req.body || {}, req.user?.username)));
 router.get('/node/:nodeId/history', requireAuth, panelRoute((req) => panel.history(req.params.nodeId, String(req.query.metric || 'cpu'), String(req.query.range || '1h'))));
 
 // Get Zabbix integration status, matched nodes & active triggers (All authenticated users)

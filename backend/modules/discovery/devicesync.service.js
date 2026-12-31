@@ -152,9 +152,9 @@ async function runSync(id, user) {
 
   // 3. topology
   row = db.prepare('SELECT * FROM discovery_device_syncs WHERE id = ?').get(id);
-  const site = row.site_id && db.prepare('SELECT id, netboxSiteId, netboxSiteSlug FROM sites WHERE id = ?').get(row.site_id);
+  const site = row.site_id && db.prepare('SELECT id, netboxSiteId, netboxSiteSlug, kind FROM sites WHERE id = ?').get(row.site_id);
   let refreshWarn = '';
-  if (site && (site.netboxSiteId || site.netboxSiteSlug)) {
+  if (site && (site.netboxSiteId || site.netboxSiteSlug || site.kind === 'custom')) {
     set(id, { status: 'refreshing', step_message: 'Updating the topology from NetBox…' });
     try {
       const netboxRouter = require('../../routes/netbox.routes');

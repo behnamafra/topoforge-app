@@ -12,6 +12,7 @@
  * component:memory. The Zabbix token never leaves the server.
  */
 const { db } = require('../../db/database');
+const { getSetting, setSetting } = require('../../services/settings.service');
 const zbx = require('./zabbix.service');
 
 const now = () => Date.now();
@@ -58,6 +59,17 @@ function nodeOf(nodeId) {
 
 /** the Zabbix host of a node: the match the Zabbix sync made, else by IP, else by name */
 async function hostOf(node) {
+  const h = await hostIdOf(node);
+  if (!h.hostid) return h;
+  // 9.3.0: the host's templates decide which item mapping rules apply
+  const templates = await cached(`tpl:${h.hostid}`, HOST_TTL, async () => {
+    const hs = await zbx.zabbixRpcCall('host.get', { hostids: [h.hostid], output: ['hostid'], selectParentTemplates: ['templateid', 'name'] });
+    return ((hs || [])[0]?.parentTemplates || []).map((t) => t.name);
+  });
+  return { ...h, templates };
+}
+
+async function hostIdOf(node) {
   return cached(`host:${node.id}`, HOST_TTL, async () => {
     const row = db.prepare('SELECT zabbixHostId, matchedBy FROM zabbix_node_status WHERE nodeId = ?').get(node.id);
     if (row?.zabbixHostId) return { hostid: String(row.zabbixHostId), matchedBy: row.matchedBy || 'sync' };
@@ -104,7 +116,54 @@ function classify(it) {
   return null;
 }
 
-async function itemsOf(hostid) {
+// ------------------------------------------------------------------ 9.3.0 item mapping
+const MAP_METRICS = ['cpu', 'memory', 'temperature', 'latency', 'loss', 'uptime', 'ping'];
+
+function getItemMap() {
+  let raw = {};
+  try { raw = JSON.parse(getSetting('zabbix_panel_item_map', '{}')) || {}; } catch (_) { raw = {}; }
+  return { rules: Array.isArray(raw.rules) ? raw.rules : [] };
+}
+
+function setItemMap(body = {}) {
+  const rules = Array.isArray(body.rules) ? body.rules : null;
+  if (!rules) throw new PanelError('rules must be a list');
+  if (rules.length > 200) throw new PanelError('At most 200 rules');
+  const clean = rules.map((r, i) => {
+    const metric = String(r.metric || '');
+    const key = String(r.key || '').trim();
+    const template = String(r.template || '').trim();
+    if (!MAP_METRICS.includes(metric)) throw new PanelError(`Rule ${i + 1}: metric must be one of ${MAP_METRICS.join(', ')}`);
+    if (!key || key.length > 255) throw new PanelError(`Rule ${i + 1}: an item key (or a pattern with *) is needed`);
+    if (template.length > 255) throw new PanelError(`Rule ${i + 1}: template name too long`);
+    return { metric, key, template };
+  });
+  setSetting('zabbix_panel_item_map', JSON.stringify({ rules: clean }));
+  cache.clear();
+  return getItemMap();
+}
+
+const globRe = (p) => new RegExp(`^${p.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+
+/** rules for a host with these templates: no template = every host */
+function rulesFor(templates = []) {
+  const names = new Set(templates.map((t) => t.toLowerCase()));
+  return getItemMap().rules.filter((r) => !r.template || names.has(r.template.toLowerCase())).map((r) => ({ ...r, re: globRe(r.key) }));
+}
+
+/** a classifier: a mapped item is that metric; a metric with mapped items takes only those */
+function makeClassifier(rules) {
+  if (!rules.length) return classify;
+  const mapped = new Set(rules.map((r) => r.metric));
+  return (it) => {
+    const hit = rules.find((r) => r.re.test(String(it.key_ || '')));
+    if (hit) return hit.metric;
+    const auto = classify(it);
+    return auto && mapped.has(auto) ? null : auto;
+  };
+}
+
+async function itemsOf(hostid, rules = []) {
   const base = { hostids: [hostid], output: ITEM_OUT, selectTags: ['tag', 'value'], monitored: true, limit: 500 };
   const byKey = await zbx.zabbixRpcCall('item.get', { ...base, search: { key_: KEY_PREFIXES }, searchByAny: true, startSearch: true });
   let items = byKey || [];
@@ -119,14 +178,19 @@ async function itemsOf(hostid) {
     const seen = new Set(items.map((i) => i.itemid));
     items = items.concat((byTag || []).filter((i) => !seen.has(i.itemid)));
   }
+  if (rules.length) {
+    const byRule = await zbx.zabbixRpcCall('item.get', { ...base, search: { key_: [...new Set(rules.map((r) => r.key))] }, searchByAny: true, searchWildcardsEnabled: true });
+    const seen = new Set(items.map((i) => i.itemid));
+    items = items.concat((byRule || []).filter((i) => !seen.has(i.itemid)));
+  }
   return items.filter((i) => String(i.state ?? '0') === '0');
 }
 
 /** one value per metric (the worst of several: e.g. the busiest CPU, the hottest sensor) */
-function summarize(items) {
+function summarize(items, cls = classify) {
   const groups = {};
   for (const it of items) {
-    const m = classify(it);
+    const m = cls(it);
     if (!m) continue;
     (groups[m] = groups[m] || []).push(it);
   }
@@ -170,7 +234,7 @@ async function health(nodeId) {
         output: ['hostid', 'host', 'name', 'status', 'maintenance_status'],
         selectInterfaces: ['type', 'ip', 'dns', 'main', 'available', 'error']
       }),
-      itemsOf(h.hostid),
+      itemsOf(h.hostid, rulesFor(h.templates)),
       zbx.zabbixRpcCall('problem.get', {
         hostids: [h.hostid],
         output: ['eventid', 'name', 'severity', 'clock', 'acknowledged', 'suppressed'],
@@ -189,12 +253,15 @@ async function health(nodeId) {
     const main = ifs.find((i) => String(i.main) === '1') || ifs[0];
     // interface availability: 1 available, 2 not available, 0 unknown
     const avail = ifs.length ? (ifs.some((i) => String(i.available) === '1') ? 'up' : ifs.some((i) => String(i.available) === '2') ? 'down' : 'unknown') : 'unknown';
-    const sum = summarize(items);
+    const rules = rulesFor(h.templates);
+    const sum = summarize(items, makeClassifier(rules));
     const web = zabbixWebBase();
     return {
       configured: true,
       matched: true,
       matchedBy: h.matchedBy,
+      templates: h.templates || [],
+      mapped: Object.fromEntries([...new Set(rules.map((r) => r.metric))].map((m) => [m, true])),
       host: {
         id: host.hostid,
         host: host.host,
@@ -253,55 +320,223 @@ async function history(nodeId, metric, range) {
   return cached(`hist:${node.id}:${metric}:${range}`, HISTORY_TTL, async () => {
     const h = await hostOf(node);
     if (!h.hostid) return { configured: true, matched: false, series: [] };
-    const items = (await itemsOf(h.hostid)).filter((i) => classify(i) === metric && ['0', '3'].includes(String(i.value_type)));
+    const rules = rulesFor(h.templates);
+    const cls = makeClassifier(rules);
+    const items = (await itemsOf(h.hostid, rules)).filter((i) => cls(i) === metric && ['0', '3'].includes(String(i.value_type)));
     // the busiest first, at most 4 lines
     items.sort((a, b) => (num(b.lastvalue) || 0) - (num(a.lastvalue) || 0));
     const pick = items.slice(0, 4);
-    const to = Math.floor(now() / 1000);
-    const from = to - RANGES[range];
     const scale = metric === 'latency' ? 1000 : 1;
-    const series = [];
-    for (const it of pick) {
-      let rows = [];
-      if (range !== '7d') {
-        const hist = await zbx.zabbixRpcCall('history.get', {
-          history: Number(it.value_type),
-          itemids: [it.itemid],
-          time_from: from,
-          time_till: to,
-          output: ['clock', 'value'],
-          sortfield: 'clock',
-          sortorder: 'ASC',
-          limit: range === '1h' ? 4000 : 20000
-        });
-        rows = (hist || []).map((r) => {
-          const v = Number(r.value) * scale;
-          return [Number(r.clock), v, v, v];
-        });
-      }
-      if (!rows.length) {
-        // 7 d, or history already gone: hourly trends
-        const tr = await zbx.zabbixRpcCall('trend.get', {
-          itemids: [it.itemid],
-          time_from: from,
-          time_till: to,
-          output: ['clock', 'value_min', 'value_avg', 'value_max']
-        });
-        rows = (tr || []).map((r) => [Number(r.clock), Number(r.value_avg) * scale, Number(r.value_min) * scale, Number(r.value_max) * scale]);
-      }
-      series.push({ itemid: it.itemid, name: it.name, points: bucket(rows, from, to).map(([t, a, mi, ma]) => [t * 1000, a, mi, ma]) });
-    }
+    const { from, to, series } = await seriesFor(pick, range, scale);
     return {
       configured: true,
       matched: true,
       metric,
       range,
       units: metric === 'latency' ? 'ms' : pick[0]?.units || '',
-      from: from * 1000,
-      to: to * 1000,
+      from,
+      to,
       series
     };
   });
 }
 
-module.exports = { health, history, PanelError, classify, summarize, bucket, METRICS, RANGES };
+/** history (1 h, 24 h) or hourly trends (7 d, or when history is gone) of some items, bucketed */
+async function seriesFor(items, range, scale = 1, names = null) {
+  const to = Math.floor(now() / 1000);
+  const from = to - RANGES[range];
+  const series = [];
+  for (const it of items) {
+    let rows = [];
+    if (range !== '7d') {
+      const hist = await zbx.zabbixRpcCall('history.get', {
+        history: Number(it.value_type),
+        itemids: [it.itemid],
+        time_from: from,
+        time_till: to,
+        output: ['clock', 'value'],
+        sortfield: 'clock',
+        sortorder: 'ASC',
+        limit: range === '1h' ? 4000 : 20000
+      });
+      rows = (hist || []).map((r) => {
+        const v = Number(r.value) * scale;
+        return [Number(r.clock), v, v, v];
+      });
+    }
+    if (!rows.length) {
+      const tr = await zbx.zabbixRpcCall('trend.get', {
+        itemids: [it.itemid],
+        time_from: from,
+        time_till: to,
+        output: ['clock', 'value_min', 'value_avg', 'value_max']
+      });
+      rows = (tr || []).map((r) => [Number(r.clock), Number(r.value_avg) * scale, Number(r.value_min) * scale, Number(r.value_max) * scale]);
+    }
+    series.push({ itemid: it.itemid, name: names?.[it.itemid] || it.name, points: bucket(rows, from, to).map(([t, a, mi, ma]) => [t * 1000, a, mi, ma]) });
+  }
+  return { from: from * 1000, to: to * 1000, series };
+}
+
+// ------------------------------------------------------------------ 9.2.0 interfaces
+const IF_PREFIXES = ['net.if.in', 'net.if.out', 'net.if.status', 'net.if.speed'];
+const OPER = { 1: 'up', 2: 'down', 3: 'testing', 4: 'unknown', 5: 'dormant', 6: 'notPresent', 7: 'lowerLayerDown' };
+
+/** what an interface item measures */
+function ifField(key) {
+  const k = String(key || '');
+  if (k.startsWith('net.if.in.errors')) return 'inErrors';
+  if (k.startsWith('net.if.out.errors')) return 'outErrors';
+  if (k.startsWith('net.if.in.discards')) return 'inDiscards';
+  if (k.startsWith('net.if.out.discards')) return 'outDiscards';
+  if (k.startsWith('net.if.in[')) return 'in';
+  if (k.startsWith('net.if.out[')) return 'out';
+  if (k.startsWith('net.if.status[')) return 'status';
+  if (k.startsWith('net.if.speed[')) return 'speed';
+  return null;
+}
+
+/** which interface an item belongs to: the template's "interface" tag, else the key's index / name */
+function ifIdOf(it) {
+  const t = tagOf(it, 'interface');
+  if (t) return `t:${t}`;
+  const m = /\[([^\],]*)/.exec(String(it.key_ || ''));
+  let arg = (m ? m[1] : '').replace(/^"|"$/g, '').trim();
+  const oid = /^[A-Za-z][A-Za-z0-9]*\.(\d+(?:\.\d+)*)$/.exec(arg); // ifHCInOctets.12 -> 12
+  if (oid) arg = oid[1];
+  return arg ? `k:${arg}` : null;
+}
+
+/** "Interface Gi1/0/1(Uplink to core): Bits received" -> name Gi1/0/1, alias Uplink to core */
+function ifNameOf(it) {
+  const tag = tagOf(it, 'interface');
+  const m = /^Interface\s+(.+?)(?:\((.*)\))?:\s/.exec(String(it.name || ''));
+  const alias = tagOf(it, 'description') || (m && m[2]) || '';
+  if (tag) return { name: tag, alias };
+  if (m) return { name: m[1].trim(), alias };
+  const k = /\[([^\],]*)/.exec(String(it.key_ || ''));
+  return { name: k ? k[1].replace(/^"|"$/g, '') : it.name, alias };
+}
+
+async function interfaces(nodeId) {
+  const node = nodeOf(nodeId);
+  if (!configured()) return { configured: false };
+  return cached(`ifs:${node.id}`, 30 * S, async () => {
+    const h = await hostOf(node);
+    if (!h.hostid) return { configured: true, matched: false, interfaces: [] };
+    const items = (await zbx.zabbixRpcCall('item.get', {
+      hostids: [h.hostid],
+      output: ITEM_OUT,
+      selectTags: ['tag', 'value'],
+      monitored: true,
+      search: { key_: IF_PREFIXES },
+      searchByAny: true,
+      startSearch: true,
+      limit: 20000
+    })) || [];
+    const byIf = new Map();
+    for (const it of items) {
+      if (String(it.state ?? '0') !== '0') continue;
+      const field = ifField(it.key_);
+      const id = field && ifIdOf(it);
+      if (!id) continue;
+      if (!byIf.has(id)) byIf.set(id, { key: id, ...ifNameOf(it), items: {} });
+      const e = byIf.get(id);
+      if (!e.alias) e.alias = ifNameOf(it).alias;
+      e.items[field] = it;
+    }
+    const v = (it) => (it ? num(it.lastvalue) : null);
+    const list = [...byIf.values()]
+      .filter((e) => e.items.in || e.items.out || e.items.status)
+      .map((e) => {
+        const inBps = v(e.items.in), outBps = v(e.items.out), speedBps = v(e.items.speed);
+        const st = v(e.items.status);
+        const peak = Math.max(inBps || 0, outBps || 0);
+        return {
+          key: e.key,
+          name: e.name,
+          alias: e.alias || '',
+          status: st === null ? null : OPER[st] || String(st),
+          inBps,
+          outBps,
+          speedBps,
+          util: speedBps ? Math.min(100, +(peak / speedBps * 100).toFixed(1)) : null,
+          inErrors: v(e.items.inErrors),
+          outErrors: v(e.items.outErrors),
+          inDiscards: v(e.items.inDiscards),
+          outDiscards: v(e.items.outDiscards),
+          hasChart: Boolean(e.items.in || e.items.out)
+        };
+      })
+      .sort((a, b) => Math.max(b.inBps || 0, b.outBps || 0) - Math.max(a.inBps || 0, a.outBps || 0) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    cache.set(`ifitems:${node.id}`, { at: now(), value: byIf });
+    return { configured: true, matched: true, interfaces: list, at: now() };
+  });
+}
+
+async function interfaceHistory(nodeId, key, range) {
+  const node = nodeOf(nodeId);
+  if (!RANGES[range]) throw new PanelError('range must be 1h, 24h or 7d');
+  if (!configured()) return { configured: false };
+  return cached(`ifhist:${node.id}:${key}:${range}`, HISTORY_TTL, async () => {
+    let byIf = cache.get(`ifitems:${node.id}`)?.value;
+    if (!byIf) {
+      cache.delete(`ifs:${node.id}`);
+      await interfaces(nodeId);
+      byIf = cache.get(`ifitems:${node.id}`)?.value;
+    }
+    const e = byIf?.get(String(key));
+    if (!e) throw new PanelError('Interface not found', 404);
+    const pick = [e.items.in, e.items.out].filter((it) => it && ['0', '3'].includes(String(it.value_type)));
+    const names = {};
+    if (e.items.in) names[e.items.in.itemid] = 'In';
+    if (e.items.out) names[e.items.out.itemid] = 'Out';
+    const { from, to, series } = await seriesFor(pick, range, 1, names);
+    return { configured: true, matched: true, name: e.name, range, units: 'bps', speedBps: num(e.items.speed?.lastvalue), from, to, series };
+  });
+}
+
+/** 9.3.0: numeric items of a device, to pick from when mapping (admins) */
+async function browseItems(nodeId, q = '') {
+  const node = nodeOf(nodeId);
+  if (!configured()) return { configured: false };
+  const h = await hostOf(node);
+  if (!h.hostid) return { configured: true, matched: false, items: [] };
+  const params = { hostids: [h.hostid], output: ['itemid', 'name', 'key_', 'lastvalue', 'units', 'value_type'], monitored: true, filter: { value_type: [0, 3] }, sortfield: 'name', limit: 300 };
+  const text = String(q || '').trim();
+  if (text) Object.assign(params, { search: { name: text, key_: text }, searchByAny: true });
+  const items = (await zbx.zabbixRpcCall('item.get', params)) || [];
+  const rules = rulesFor(h.templates);
+  const cls = makeClassifier(rules);
+  return {
+    configured: true,
+    matched: true,
+    host: h.hostid,
+    templates: h.templates,
+    items: items.map((i) => ({ itemid: i.itemid, name: i.name, key: i.key_, lastvalue: i.lastvalue, units: i.units, metric: cls(i) || null }))
+  };
+}
+
+/** 9.3.0: acknowledge a problem (and add a message, optionally close it) */
+async function acknowledge(eventId, { message = '', close = false } = {}, username = '') {
+  if (!configured()) throw new PanelError('Zabbix is not set up', 409);
+  const id = String(eventId || '').trim();
+  if (!/^\d+$/.test(id)) throw new PanelError('Bad problem id');
+  const msg = String(message || '').trim().slice(0, 2048);
+  // 1 close, 2 acknowledge, 4 add message
+  const action = 2 | (msg ? 4 : 0) | (close ? 1 : 0);
+  const params = { eventids: [id], action };
+  if (msg) params.message = username ? `${msg} (TopoForge: ${username})` : msg;
+  try {
+    await zbx.zabbixRpcCall('event.acknowledge', params);
+  } catch (err) {
+    const m = String(err.message || '');
+    if (/permission|No permissions/i.test(m)) throw new PanelError('The Zabbix API user may read but not acknowledge: give it read-write on the host group', 403);
+    if (close && /close/i.test(m)) throw new PanelError('This problem cannot be closed by hand (the trigger does not allow manual close)', 409);
+    throw new PanelError(`Zabbix: ${m}`, 502);
+  }
+  for (const k of [...cache.keys()]) if (k.startsWith('health:')) cache.delete(k);
+  return { ok: true, eventId: id, closed: Boolean(close) };
+}
+
+module.exports = { health, history, interfaces, interfaceHistory, browseItems, acknowledge, getItemMap, setItemMap, makeClassifier, globRe, MAP_METRICS, PanelError, classify, summarize, bucket, ifField, ifIdOf, ifNameOf, METRICS, RANGES };

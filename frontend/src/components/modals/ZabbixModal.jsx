@@ -12,6 +12,7 @@ import {
   Save,
   Crosshair
 } from 'lucide-react';
+import ItemMappingTab from './ItemMappingTab';
 import { apiFetch } from '../../api/client';
 
 function getSeverityBadge(priority) {
@@ -261,6 +262,20 @@ export default function ZabbixModal({
                 <span>API Connection</span>
               </button>
             )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('mapping')}
+                className={`px-3.5 py-2 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
+                  activeTab === 'mapping'
+                    ? 'border-blue-500 text-white'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-200'
+                }`}
+                data-testid="tab-mapping"
+              >
+                <span>Device panel items</span>
+              </button>
+            )}
           </div>
 
           <div className="hidden sm:flex items-center gap-3 pb-2 text-[11px] text-neutral-400">
@@ -291,7 +306,9 @@ export default function ZabbixModal({
             </div>
           )}
 
-          {activeTab === 'problems' ? (
+          {activeTab === 'mapping' ? (
+            <ItemMappingTab onToast={onToast} />
+          ) : activeTab === 'problems' ? (
             <div className="space-y-4">
               {/* Summary Cards */}
               <div className="grid grid-cols-3 gap-3">
