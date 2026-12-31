@@ -4,6 +4,7 @@ import { NODE_SIZE, NODE_CENTER_OFFSET, LINK_COLORS, resolveLinkStrokeColor, res
 import { buildParallelLinkMap, computeLinkGeometry } from '../../utils/linkGeometry';
 import { computeOrthoRoutes } from '../../utils/orthoRouter';
 import { parseBandwidthToMbps } from '../../utils/bandwidth';
+import { TRAFFIC_COLORS, fmtBps } from './TrafficLegend';
 
 export default function LinksLayer({
   links,
@@ -18,6 +19,7 @@ export default function LinksLayer({
   showLinkBadges = true,
   showZabbixAlerts = true,
   zabbixStatuses = {},
+  traffic = null,
   onSelectLink,
   onLinkContextMenu,
   onEditLink,
@@ -117,7 +119,12 @@ export default function LinksLayer({
               : null;
           // 9.4.0: a cable that is gone from NetBox (custom sites keep the link, marked)
           const goneFromNetbox = Boolean(link.missingSince);
-          const strokeColor = linkAlertStroke || (goneFromNetbox ? '#71717a' : resolveLinkStrokeColor(link));
+          // 9.5.0: the "Link traffic" layer colours and thickens a link by its utilisation
+          const tr = traffic ? traffic[link.id] : null;
+          const trColor = tr && tr.level !== 'unknown' ? TRAFFIC_COLORS[tr.level] : null;
+          const strokeColor = trColor || linkAlertStroke || (goneFromNetbox ? '#71717a' : resolveLinkStrokeColor(link));
+          const extraW = tr && tr.util != null && tr.level !== 'down' ? Math.min(2.4, (tr.util / 100) * 2.4) : 0;
+          const w = (base) => String(+(Number(base) + extraW).toFixed(2));
           const dashArray = resolveLinkDashArray(link.dashStyle);
 
           const centerParts = [];
@@ -132,7 +139,12 @@ export default function LinksLayer({
           } else if (memberCount > 0) {
             centerParts.push(`LAG (${memberCount}x)`);
           }
-          if (link.capacity) {
+          const trPeak = tr ? Math.max(tr.aToB || 0, tr.bToA || 0) : 0;
+          if (tr && tr.level === 'down') {
+            centerParts.push('down');
+          } else if (tr) {
+            centerParts.push(tr.speedBps ? `${fmtBps(trPeak)} / ${fmtBps(tr.speedBps)}${tr.util != null ? ` (${Math.round(tr.util)}%)` : ''}` : fmtBps(trPeak));
+          } else if (link.capacity) {
             const capM = parseBandwidthToMbps(link.capacity);
             const usedM = parseBandwidthToMbps(link.usedBandwidth);
             if (capM > 0 && usedM > 0) {
@@ -171,7 +183,7 @@ export default function LinksLayer({
                   targetNode.name
                 }${link.targetPort ? ` (${link.targetPort})` : ''}${
                   centerBadgeText ? ` | ${centerBadgeText}` : ''
-                } (${isAdmin ? 'Double-click to edit' : 'Double-click to inspect'})`}
+                }${tr ? ` | ${sourceNode.name} → ${targetNode.name}: ${fmtBps(tr.aToB)}, ${targetNode.name} → ${sourceNode.name}: ${fmtBps(tr.bToA)}${tr.members ? ` | ${tr.members.map((m) => `${m.port}: ${fmtBps(m.outBps)} out / ${fmtBps(m.inBps)} in`).join(', ')}` : ''} (Zabbix, ${tr.from === 'source' ? sourceNode.name : targetNode.name})` : ''} (${isAdmin ? 'Double-click to edit' : 'Double-click to inspect'})`}
               </title>
 
               {/* Wide transparent hit area */}
@@ -213,7 +225,7 @@ export default function LinksLayer({
                     d={geom.pcPath1}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? '2.6' : '2'}
+                    strokeWidth={w(isSelected ? '2.6' : '2')}
                     strokeDasharray={dashArray}
                     strokeLinejoin="round"
                   />
@@ -221,7 +233,7 @@ export default function LinksLayer({
                     d={geom.pcPath2}
                     fill="none"
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? '2.6' : '2'}
+                    strokeWidth={w(isSelected ? '2.6' : '2')}
                     strokeDasharray={dashArray}
                     strokeLinejoin="round"
                   />
@@ -241,7 +253,7 @@ export default function LinksLayer({
                   d={geom.pathD}
                   fill="none"
                   stroke={strokeColor}
-                  strokeWidth={isSelected ? '2.8' : '2.1'}
+                  strokeWidth={w(isSelected ? '2.8' : '2.1')}
                   strokeDasharray={dashArray}
                   strokeLinejoin="round"
                 />
@@ -304,13 +316,14 @@ export default function LinksLayer({
                     height="18"
                     rx="9"
                     fill="#09090b"
-                    stroke={customColorDef?.hex || (isPortChannel ? '#0d9488' : '#3b82f6')}
+                    stroke={trColor || customColorDef?.hex || (isPortChannel ? '#0d9488' : '#3b82f6')}
                     strokeWidth="1"
                   />
                   <text
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fill={customColorDef?.badgeText || (isPortChannel ? '#5eead4' : '#93c5fd')}
+                    fill={trColor || customColorDef?.badgeText || (isPortChannel ? '#5eead4' : '#93c5fd')}
+                    data-testid={tr ? 'traffic-badge' : undefined}
                     fontSize="9.5"
                     fontWeight="600"
                   >

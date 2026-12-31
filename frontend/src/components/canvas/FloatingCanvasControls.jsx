@@ -104,7 +104,8 @@ export default function FloatingCanvasControls({
     { key: 'annotations', label: 'Text Annotations' },
     { key: 'netboxBadges', label: 'NetBox Status & Links' },
     { key: 'pingStatus', label: 'Live Ping & Latency' },
-    { key: 'zabbixAlerts', label: 'Zabbix Alerts' }
+    { key: 'zabbixAlerts', label: 'Zabbix Alerts' },
+    { key: 'linkTraffic', label: 'Link Traffic (Zabbix)' }
   ];
   const activeCount = layerItems.filter((item) => layerVisibility[item.key]).length;
   const hasHiddenLayers = activeCount < layerItems.length;

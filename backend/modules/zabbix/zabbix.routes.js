@@ -27,6 +27,11 @@ router.get('/panel-items', requireAuth, requireAdmin, panelRoute(() => panel.get
 router.put('/panel-items', requireAuth, requireAdmin, panelRoute((req) => panel.setItemMap(req.body || {})));
 router.get('/node/:nodeId/items', requireAuth, requireAdmin, panelRoute((req) => panel.browseItems(req.params.nodeId, req.query.q)));
 router.post('/problems/:eventId/ack', requireAuth, requireAdmin, panelRoute((req) => panel.acknowledge(req.params.eventId, req.body || {}, req.user?.username)));
+// 9.5.0: traffic on the links of a site (every signed-in user); thresholds (admins change them)
+const traffic = require('./linktraffic.service');
+router.get('/site/:siteId/link-traffic', requireAuth, panelRoute((req) => traffic.siteTraffic(req.params.siteId)));
+router.get('/link-traffic/thresholds', requireAuth, panelRoute(() => traffic.getThresholds()));
+router.put('/link-traffic/thresholds', requireAuth, requireAdmin, panelRoute((req) => traffic.setThresholds(req.body || {})));
 router.get('/node/:nodeId/history', requireAuth, panelRoute((req) => panel.history(req.params.nodeId, String(req.query.metric || 'cpu'), String(req.query.range || '1h'))));
 
 // Get Zabbix integration status, matched nodes & active triggers (All authenticated users)

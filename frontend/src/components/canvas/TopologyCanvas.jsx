@@ -5,6 +5,7 @@ import LinksLayer from './LinksLayer';
 import NodesLayer from './NodesLayer';
 import AnnotationsLayer from './AnnotationsLayer';
 import FloatingCanvasControls from './FloatingCanvasControls';
+import TrafficLegend from './TrafficLegend';
 import CanvasContextMenu from './CanvasContextMenu';
 import PingBandwidthWidget from './PingBandwidthWidget';
 import SiteSyncStatus from './SiteSyncStatus';
@@ -99,6 +100,8 @@ export default function TopologyCanvas({
   onRefreshDevice,
   onShowConnections,
   onAddFromNetbox,
+  linkTraffic = null,
+  onSaveTrafficThresholds,
   onSelectNodeById
 }) {
   const [contextMenu, setContextMenu] = useState(null);
@@ -231,6 +234,7 @@ export default function TopologyCanvas({
             showLinkBadges={layerVisibility.linkBadges}
             showZabbixAlerts={layerVisibility.zabbixAlerts !== false}
             zabbixStatuses={zabbixStatuses}
+            traffic={layerVisibility.linkTraffic !== false && linkTraffic?.data?.configured ? linkTraffic.data.links : null}
             onSelectLink={onSelectLink}
             onLinkContextMenu={handleLinkContextMenu}
             onEditLink={onEditLink}
@@ -518,6 +522,11 @@ export default function TopologyCanvas({
         onDeleteLink={onDeleteLink}
         onToast={showToast}
       />
+
+      {/* 9.5.0: link traffic legend */}
+      {layerVisibility.linkTraffic !== false && linkTraffic && (
+        <TrafficLegend data={linkTraffic.data} loading={linkTraffic.loading} error={linkTraffic.error} isAdmin={isAdmin} onSaveThresholds={onSaveTrafficThresholds} />
+      )}
 
       {/* 9.4.0: empty custom site */}
       {activeSite?.kind === 'custom' && nodes.length === 0 && (

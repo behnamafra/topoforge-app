@@ -1,0 +1,66 @@
+# TopoForge CI (9.5.2): runs tests/run.sh on every push and pull request.
+# Everything runs inside GitHub's throw-away runner: fake NetBox, fake Zabbix and fake devices,
+# an empty database per test. No secrets are needed and none are used.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Collector environment
+        run: |
+          python -m venv collector/.venv
+          collector/.venv/bin/pip install --quiet -r collector/requirements.txt pytest
+
+      - name: snmpd (for the sweep test)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq snmpd
+          sudo systemctl stop snmpd || true
+
+      - name: Frontend builds
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          npm run build
+
+      - name: Unit and API tests
+        env:
+          TF_TMP_PARENT: ${{ runner.temp }}/tf
+        run: bash tests/run.sh --keep
+
+      - name: Test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: ${{ runner.temp }}/tf
+          retention-days: 7

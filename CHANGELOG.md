@@ -1,5 +1,24 @@
 # Changelog
 
+## 9.5.2 - 2026-12-31
+
+### Added
+- GitHub Actions workflow (.github/workflows/tests.yml): unit and API tests on every push and pull request,
+  logs attached to failed runs.
+
+## 9.5.1 - 2026-12-31
+
+### Added
+- tests/: unit and API tests in the repository with fake NetBox, Zabbix and devices; one command
+  (bash tests/run.sh), each test against a throw-away copy of the backend on port 3998.
+
+## 9.5.0 - 2026-12-31
+
+### Added
+- Link traffic layer (weathermap): live traffic from Zabbix on every link with ports, coloured by
+  utilisation with admin-set thresholds; Port-Channels use the LAG interface or the sum of members;
+  one Zabbix call per 50 hosts, cached 30 s per site.
+
 ## 9.4.0 - 2026-12-31
 
 ### Added
