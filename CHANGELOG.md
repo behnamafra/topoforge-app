@@ -1,5 +1,12 @@
 # Changelog
 
+## 9.8.0 - 2027-01-01
+
+### Changed
+- Frontend restructure, no change in behaviour: shared helpers (api/request.js, utils/time.js,
+  components/ui/styles.js), folders by feature (features/...), App.jsx split into AppModals.jsx and
+  hooks (about 700 lines instead of 2558).
+
 ## 9.7.1 - 2027-01-01
 
 ### Changed

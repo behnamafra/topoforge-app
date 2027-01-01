@@ -1,4 +1,4 @@
-import { clearPortInterfaceCache } from '../components/modals/PortSelectInput';
+import { clearPortInterfaceCache } from '../features/topology/modals/PortSelectInput';
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { apiFetch } from '../api/client';
 import { generateId } from '../utils/id';

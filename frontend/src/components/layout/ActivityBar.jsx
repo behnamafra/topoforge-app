@@ -1,17 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Loader2, CheckCircle2, AlertTriangle, X, ChevronDown, ChevronUp, Upload, ClipboardList, Radar, ScanLine, RefreshCw, CalendarClock } from 'lucide-react';
 import { apiFetch } from '../../api/client';
-import { summaryText } from '../canvas/SiteSyncStatus';
+import { summaryText } from '../../features/topology/canvas/SiteSyncStatus';
+import { agoShort } from '../../utils/time';
 
 // 8.1.0: what is running in Device Discovery (inventory runs, applies to NetBox, subnet sweeps),
 // shown at the bottom of the page whatever window is open. Finished items stay 15 minutes.
 // 8.4.0: also "Read device now" and site syncs from NetBox (manual ones, and automatic ones that failed).
 
 const ACTIVE = new Set(['running', 'queued']);
-const fmtAgo = (ts) => {
-  const s = Math.round((Date.now() - (ts || 0)) / 1000);
-  return s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`;
-};
+const fmtAgo = (ts) => agoShort(ts, '');
 
 function toItems(a) {
   const items = [];
