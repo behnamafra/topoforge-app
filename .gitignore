@@ -26,3 +26,8 @@ collector/wheels/
 __pycache__/
 .pytest_cache/
 *.env
+
+# added by 9.6.0 (secrets and local files)
+secret.key
+.patch-backup*/
+topoforge-*.tar.gz

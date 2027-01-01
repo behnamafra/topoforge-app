@@ -54,7 +54,8 @@ function netboxRequest(endpoint, overrideConfig = null, redirectCount = 0, reque
       path: `${parsedUrl.pathname}${parsedUrl.search}`,
       method,
       headers,
-      ...(isHttps ? { rejectUnauthorized: false } : {})
+      // 9.6.0: certificate checked when "Verify TLS" is on (own CA from the CA file)
+      ...(isHttps ? require('./tls.service').netboxTlsOptions() : {})
     };
 
     const req = transport.request(options, (res) => {
@@ -103,7 +104,7 @@ function netboxRequest(endpoint, overrideConfig = null, redirectCount = 0, reque
     });
 
     req.on('error', (err) => {
-      reject(new Error(`Connection to NetBox failed (${err.code || 'NETWORK_ERROR'}): ${err.message}`));
+      reject(new Error(`Connection to NetBox failed (${err.code || 'NETWORK_ERROR'}): ${err.message}${require('./tls.service').tlsHint(err, 'NetBox')}`));
     });
 
     req.setTimeout(12000, () => {

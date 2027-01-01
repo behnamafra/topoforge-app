@@ -68,6 +68,11 @@ if (( UNIT || UNIT_ONLY )); then
     line="$(printf '%s\n' "$out" | grep -E '[0-9]+ passed' | tail -1)"
     if (( rc == 0 )); then printf '  PASS  %-58s %s\n' "$rel" "$line"; else printf '  FAIL  %-58s %s\n' "$rel" "${line:-exit $rc}"; printf '%s\n' "$out" | grep -E 'FAIL|Error' | head -5 | sed 's/^/        /'; UNIT_FAILED=1; fi
   done < <(find "$ROOT/backend" -name '*.test.js' -not -path '*/node_modules/*' | sort)
+  if [[ -f "$ROOT/scripts/check-secrets.sh" ]]; then
+    out="$(bash "$ROOT/scripts/check-secrets.sh" 2>&1)"; rc=$?
+    if (( rc == 0 )); then printf '  PASS  %-58s %s\n' "secrets check (scripts/check-secrets.sh)" "$(printf '%s' "$out" | tail -1 | sed 's/^Secrets check: //')"
+    else printf '  FAIL  %-58s\n' "secrets check (scripts/check-secrets.sh)"; printf '%s\n' "$out" | sed -n '2,8p' | sed 's/^/      /'; UNIT_FAILED=1; fi
+  fi
   if [[ -n "$PY" ]] && "$PY" -c "import pytest" 2>/dev/null; then
     out="$(cd "$ROOT/collector" && "$PY" -m pytest -q tests 2>&1 | tail -1)"; rc=${PIPESTATUS[0]}
     if [[ "$out" == *failed* || "$out" == *error* ]]; then printf '  FAIL  %-58s %s\n' "collector (pytest)" "$out"; UNIT_FAILED=1; else printf '  PASS  %-58s %s\n' "collector (pytest)" "$out"; fi
@@ -135,6 +140,7 @@ start_test_servers() { # $1 = test name
   node "$TESTS/fakes/fake_netbox.js" > "$TMP/$t.netbox.log" 2>&1 & NB=($!)
   node "$TESTS/fakes/fake_zabbix.js" > "$TMP/$t.zabbix.log" 2>&1 & ZB=($!)
   envline="$(sed -n 's#^// @env ##p' "$TESTS/e2e/$t.js" | head -1)"
+  envline="${envline//@FAKES@/$TESTS/fakes}"; envline="${envline//@TMP@/$TMP}"
   # shellcheck disable=SC2086
   (cd "$BK" && exec env "${BASE_ENV[@]}" TOPOFORGE_CONFIG_DIR="$TMP/cfg" $envline node server.js) > "$TMP/$t.server.log" 2>&1 & SRV=($!)
   for _ in $(seq 1 60); do

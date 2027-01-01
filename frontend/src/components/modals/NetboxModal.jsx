@@ -23,6 +23,9 @@ export default function NetboxModal({
   const [autoSyncEnabled, setAutoSyncEnabled] = useState(
     netboxConfig?.autoSyncEnabled !== undefined ? netboxConfig.autoSyncEnabled : true
   );
+  // 9.6.0: TLS certificate check and CA file
+  const [verifyTls, setVerifyTls] = useState(false);
+  const [caFile, setCaFile] = useState('');
   const [syncIntervalSec, setSyncIntervalSec] = useState(
     netboxConfig?.syncIntervalSec || 10
   );
@@ -67,6 +70,8 @@ export default function NetboxModal({
         if (!cfg) return;
         setAutoSyncEnabled(cfg.autoSyncEnabled !== false);
         setSyncIntervalSec(cfg.syncIntervalSec || 10);
+        setVerifyTls(Boolean(cfg.verifyTls));
+        setCaFile(cfg.caFile || '');
         setNetboxConfig((prev) => ({
           ...prev,
           url: cfg.url ?? prev.url,
@@ -97,7 +102,9 @@ export default function NetboxModal({
           url: netboxConfig.url,
           token: netboxConfig.token,
           autoSyncEnabled,
-          syncIntervalSec: cleanSec
+          syncIntervalSec: cleanSec,
+          verifyTls,
+          caFile
         })
       });
       const data = await resp.json();
@@ -105,6 +112,8 @@ export default function NetboxModal({
 
       setAutoSyncEnabled(data.autoSyncEnabled !== false);
       setSyncIntervalSec(data.syncIntervalSec || cleanSec);
+      setVerifyTls(Boolean(data.verifyTls));
+      setCaFile(data.caFile || '');
       setNetboxConfig({
         url: data.url,
         token: '',
@@ -404,6 +413,39 @@ export default function NetboxModal({
                     </div>
                   </div>
                 )}
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#1a1a1d] border border-neutral-800 space-y-3" data-testid="tls-settings">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-xs font-semibold text-neutral-200">Verify TLS certificate</div>
+                    <div className="text-[11px] text-neutral-500">Refuse NetBox when its HTTPS certificate is not trusted (recommended)</div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={verifyTls}
+                      onChange={(e) => setVerifyTls(e.target.checked)}
+                      className="w-4 h-4 rounded border-neutral-700 bg-neutral-900 text-cyan-500 focus:ring-0"
+                      data-testid="verify-tls"
+                    />
+                    <span className="text-xs font-medium text-neutral-300">{verifyTls ? 'On' : 'Off'}</span>
+                  </label>
+                </div>
+                <div className="pt-2 border-t border-neutral-800/80">
+                  <label className="text-xs text-neutral-400">CA file on the server (PEM, optional)</label>
+                  <input
+                    type="text"
+                    value={caFile}
+                    onChange={(e) => setCaFile(e.target.value)}
+                    placeholder="/etc/topoforge/ca.pem"
+                    className="mt-1 w-full px-3 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg text-xs font-mono text-white placeholder-neutral-600 focus:outline-none focus:border-cyan-500"
+                    data-testid="ca-file"
+                  />
+                  <div className="text-[11px] text-neutral-500 mt-1">
+                    For a NetBox or Zabbix certificate signed by your own CA. Also used by Zabbix when "Ignore TLS errors" is off. Save, then Test Connection.
+                  </div>
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">

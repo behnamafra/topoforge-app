@@ -65,7 +65,8 @@ export default function Navbar({
   onOpenAuditLog,
   onOpenDiscovery,
   onOpenWebSshSettings,
-  onLogout
+  onLogout,
+  onLogoutOthers
 }) {
   const [siteMenuOpen, setSiteMenuOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -522,6 +523,21 @@ export default function Navbar({
                 >
                   <ShieldCheck className="w-4 h-4 text-emerald-400" />
                   <span>Web-SSH Security</span>
+                </button>
+              )}
+
+              {onLogoutOthers && (
+                <button
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onLogoutOthers();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-xs text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5"
+                  title="End your sessions on other browsers and devices; this one stays signed in"
+                  data-testid="logout-others"
+                >
+                  <LogOut className="w-4 h-4 text-neutral-400" />
+                  <span>Sign Out Other Devices</span>
                 </button>
               )}
 

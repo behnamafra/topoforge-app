@@ -1,5 +1,24 @@
 # Changelog
 
+## 9.6.1 - 2027-01-01
+
+### Changed
+- Ping: 3 pings per check (real packet loss), 'down' after 2 failed checks in a row, TCP fallback
+  ports as a setting (default 443, 80, 22), one check per address per cycle.
+
+### Added
+- Ping history per address (per minute, 24 h) and a 'Ping (TopoForge)' chart in the device panel.
+
+## 9.6.0 - 2027-01-01
+
+### Security
+- Sessions: a password change ends the user's other sessions; admins see and end a user's sessions;
+  'Sign Out Other Devices' in the user menu; a signed-out device is told why.
+- The backend listens on 127.0.0.1 by default (TOPOFORGE_HOST to change it).
+- NetBox: optional TLS certificate check; a CA file (PEM) for NetBox and Zabbix; clearer TLS errors.
+- scripts/check-secrets.sh (repository scan, optional pre-commit hook), run by tests/run.sh and CI;
+  .gitignore covers databases, .env, secret.key, backups and the collector venv.
+
 ## 9.5.2 - 2026-12-31
 
 ### Added

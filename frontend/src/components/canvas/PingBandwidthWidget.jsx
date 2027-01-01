@@ -311,6 +311,45 @@ export default function PingBandwidthWidget({
                     <option value="tcp">TCP Port Check Only</option>
                   </select>
                 </div>
+
+                {/* 9.6.1 */}
+                <div>
+                  <label className="block text-[10px] text-neutral-400 mb-1">Pings per Check</label>
+                  <select
+                    value={pingConfig.probes ?? 3}
+                    onChange={(e) => onUpdatePingConfig?.({ probes: Number(e.target.value) })}
+                    data-testid="ping-probes"
+                    className="w-full px-2.5 py-1.5 bg-[#18181b] border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] text-neutral-400 mb-1">Down After</label>
+                  <select
+                    value={pingConfig.downAfter ?? 2}
+                    onChange={(e) => onUpdatePingConfig?.({ downAfter: Number(e.target.value) })}
+                    data-testid="ping-down-after"
+                    className="w-full px-2.5 py-1.5 bg-[#18181b] border border-neutral-700 rounded-lg text-xs text-white focus:outline-none focus:border-blue-500"
+                  >
+                    {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n === 1 ? '1 failed check' : `${n} failed checks`}</option>)}
+                  </select>
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-[10px] text-neutral-400 mb-1">TCP Ports (in order, when ICMP fails)</label>
+                  <input
+                    key={(pingConfig.tcpPorts || []).join(',')}
+                    defaultValue={(pingConfig.tcpPorts || [443, 80, 22]).join(', ')}
+                    onBlur={(e) => {
+                      const v = e.target.value.trim();
+                      if (v && v !== (pingConfig.tcpPorts || []).join(', ')) onUpdatePingConfig?.({ tcpPorts: v });
+                    }}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                    data-testid="ping-tcp-ports"
+                    className="w-full px-2.5 py-1.5 bg-[#18181b] border border-neutral-700 rounded-lg text-xs text-white font-mono focus:outline-none focus:border-blue-500"
+                  />
+                  <p className="text-[10px] text-neutral-500 mt-1">Leave out 22 if switches log the checks as failed SSH logins.</p>
+                </div>
               </div>
             )}
           </div>

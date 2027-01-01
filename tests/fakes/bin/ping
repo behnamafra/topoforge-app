@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Fake ping for the tests. Answers like iputils. Every call is logged to $FAKE_PING_DIR/calls.
+# A host is lost when $FAKE_PING_DIR/down-<host> exists, and loses one reply when lossy-<host> exists.
+count=1; host=""
+while (( $# )); do
+  case "$1" in
+    -c) count="$2"; shift 2 ;;
+    -i|-W|-w|-s|-t) shift 2 ;;
+    -*) shift ;;
+    *) host="$1"; shift ;;
+  esac
+done
+d="${FAKE_PING_DIR:-/tmp}"
+echo "$host $count" >> "$d/calls"
+echo "PING $host ($host) 56(84) bytes of data."
+if [[ -e "$d/down-$host" ]]; then
+  echo; echo "--- $host ping statistics ---"
+  echo "$count packets transmitted, 0 received, 100% packet loss, time 1000ms"
+  exit 1
+fi
+rx=$count; [[ -e "$d/lossy-$host" ]] && (( count > 1 )) && rx=$(( count - 1 ))
+for i in $(seq 1 "$rx"); do echo "64 bytes from $host: icmp_seq=$i ttl=64 time=$(( i + 1 )).0 ms"; done
+loss=$(( (count - rx) * 100 / count ))
+echo; echo "--- $host ping statistics ---"
+echo "$count packets transmitted, $rx received, ${loss}% packet loss, time 400ms"
+echo "rtt min/avg/max/mdev = 2.0/$(( (rx + 3) / 2 )).0/$(( rx + 1 )).0/0.5 ms"

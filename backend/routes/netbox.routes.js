@@ -20,7 +20,8 @@ router.get('/config', (req, res) => {
     hasToken: Boolean(token),
     maskedToken: token ? `${token.slice(0, 4)}••••••••${token.slice(-4)}` : '',
     autoSyncEnabled,
-    syncIntervalSec
+    syncIntervalSec,
+    ...require('../services/tls.service').getTlsSettings()
   });
 });
 
@@ -28,6 +29,13 @@ router.get('/config', (req, res) => {
 router.post('/config', (req, res) => {
   const url = (req.body.url || '').trim().replace(/\/+$/, '');
   const token = (req.body.token || '').trim();
+  // 9.6.0: certificate check and CA file (checked first: a CA path that cannot be read saves nothing)
+  let tlsSaved;
+  try {
+    tlsSaved = require('../services/tls.service').setTlsSettings({ verifyTls: req.body.verifyTls, caFile: req.body.caFile });
+  } catch (err) {
+    return res.status(400).json({ error: err.message });
+  }
 
   setSetting('netbox_url', url);
   if (token) {
@@ -52,7 +60,8 @@ router.post('/config', (req, res) => {
     hasToken: Boolean(saved.token),
     maskedToken: saved.token ? `${saved.token.slice(0, 4)}••••••••${saved.token.slice(-4)}` : '',
     autoSyncEnabled: saved.autoSyncEnabled,
-    syncIntervalSec: saved.syncIntervalSec
+    syncIntervalSec: saved.syncIntervalSec,
+    ...tlsSaved
   });
 });
 

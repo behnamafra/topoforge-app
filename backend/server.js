@@ -40,4 +40,11 @@ const server = http.createServer(app);
 attachSshWebSocketServer(server);
 
 const PORT = process.env.PORT || 3001;
-server.listen(PORT, () => console.log(`TopoForge Backend running on port ${PORT}`));
+// 9.6.0: only nginx on the same server talks to the backend, so it listens on localhost by default.
+// TOPOFORGE_HOST=0.0.0.0 restores listening on every interface (nginx on another machine).
+const HOST = process.env.TOPOFORGE_HOST || '127.0.0.1';
+server.on('error', (err) => {
+  console.error(`[Server] Cannot listen on ${HOST}:${PORT}: ${err.message}`);
+  process.exit(1);
+});
+server.listen(PORT, HOST, () => console.log(`TopoForge Backend running on ${HOST}:${PORT}`));

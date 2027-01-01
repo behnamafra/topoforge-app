@@ -1983,6 +1983,17 @@ export default function App() {
         onOpenDiscovery={() => setDiscoveryModalOpen(true)}
         onOpenWebSshSettings={() => setWebSshSettingsOpen(true)}
         onLogout={handleLogout}
+        onLogoutOthers={async () => {
+          if (!window.confirm('Sign out your other browsers and devices? This one stays signed in.')) return;
+          try {
+            const r = await apiFetch('/auth/logout-others', { method: 'POST' });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+            showToast(d.ended ? `${d.ended} other session(s) signed out` : 'No other sessions were open');
+          } catch (err) {
+            showToast(err.message);
+          }
+        }}
       />
 
       <div className="flex flex-1 overflow-hidden relative">

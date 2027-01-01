@@ -1,7 +1,10 @@
 const express = require('express');
 const crypto = require('crypto');
 const { db } = require('../db/database');
-const { hashPassword, requireAuth, requireAdmin } = require('../middleware/auth');
+const { hashPassword, requireAuth, requireAdmin, endUserSessions, listUserSessions } = require('../middleware/auth');
+const { recordAuditLog } = require('../services/auditLog.service');
+
+const clientIp = (req) => req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket?.remoteAddress || '';
 
 const router = express.Router();
 
@@ -13,7 +16,8 @@ router.get('/', (req, res) => {
   const users = db
     .prepare('SELECT id, username, role, createdAt FROM users ORDER BY createdAt ASC')
     .all();
-  res.json(users);
+  // 9.6.0: how many devices each user is signed in on
+  res.json(users.map((u) => ({ ...u, activeSessions: listUserSessions(u.id).length })));
 });
 
 // POST /api/users
@@ -80,11 +84,33 @@ router.put('/:id', (req, res) => {
       hashPassword(newPassword),
       req.params.id
     );
+    // 9.6.0: a new password ends the user's other sessions (the admin's own current session stays)
+    const ended = endUserSessions(req.params.id, { exceptSid: req.user.id === req.params.id ? req.session.id : null, reason: 'password_changed' });
+    if (ended) res.locals.sessionsEnded = ended;
   } else {
     db.prepare('UPDATE users SET role = ? WHERE id = ?').run(newRole, req.params.id);
   }
 
-  res.json({ success: true });
+  res.json({ success: true, sessionsEnded: res.locals.sessionsEnded || 0 });
+});
+
+// 9.6.0: GET /api/users/:id/sessions - open sessions of a user
+router.get('/:id/sessions', (req, res) => {
+  const u = db.prepare('SELECT id FROM users WHERE id = ?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  res.json({ sessions: listUserSessions(u.id).map((s) => ({ ...s, current: s.id === req.session.id })) });
+});
+
+// 9.6.0: POST /api/users/:id/end-sessions - sign the user out everywhere (never the caller's own current session)
+router.post('/:id/end-sessions', (req, res) => {
+  const u = db.prepare('SELECT id, username FROM users WHERE id = ?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  const ended = endUserSessions(u.id, { exceptSid: req.session.id, reason: 'ended_by_admin' });
+  recordAuditLog({
+    username: req.user.username, userRole: req.user.role, ipAddress: clientIp(req), category: 'auth',
+    action: 'SESSIONS_ENDED', targetName: u.username, details: `${ended} session(s) ended by an administrator`
+  });
+  res.json({ ended });
 });
 
 // DELETE /api/users/:id

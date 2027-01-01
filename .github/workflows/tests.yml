@@ -1,4 +1,4 @@
-# TopoForge CI (9.5.2): runs tests/run.sh on every push and pull request.
+# TopoForge CI (9.5.2, 9.6.0: secrets check, Node 20 like the servers): runs tests/run.sh on every push and pull request.
 # Everything runs inside GitHub's throw-away runner: fake NetBox, fake Zabbix and fake devices,
 # an empty database per test. No secrets are needed and none are used.
 name: tests
@@ -23,9 +23,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Secrets check
+        run: bash scripts/check-secrets.sh
+
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 20
 
       - uses: actions/setup-python@v5
         with:

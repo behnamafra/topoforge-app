@@ -76,6 +76,20 @@ const endSession = (sid, reason) => {
     .run(Date.now(), String(reason || 'logout'), sid);
 };
 
+// 9.6.0: end every open session of a user (password changed, admin action, "sign out other devices")
+const endUserSessions = (userId, { exceptSid = null, reason = 'ended' } = {}) => {
+  const r = db.prepare('UPDATE auth_sessions SET endedAt = ?, endReason = ? WHERE userId = ? AND endedAt IS NULL AND id != ?')
+    .run(Date.now(), String(reason), String(userId), String(exceptSid || ''));
+  return r.changes;
+};
+
+/** open sessions of a user whose token has not expired yet, newest activity first */
+const listUserSessions = (userId) => {
+  const since = Date.now() - TOKEN_LIFETIME_MS;
+  return db.prepare('SELECT id, createdAt, lastActivity, ipAddress FROM auth_sessions WHERE userId = ? AND endedAt IS NULL AND createdAt > ? ORDER BY lastActivity DESC')
+    .all(String(userId), since);
+};
+
 const hashPassword = (password) => {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -162,8 +176,13 @@ const requireAuth = (req, res, next) => {
   const session = db.prepare('SELECT * FROM auth_sessions WHERE id = ? AND userId = ?').get(decoded.sid, decoded.id);
   if (!session || session.endedAt) {
     const idle = session?.endReason === 'idle';
+    const why = {
+      password_changed: 'Your password was changed. Please sign in again.',
+      ended_by_admin: 'An administrator ended your session. Please sign in again.',
+      signed_out_elsewhere: 'You signed out this device from another session. Please sign in again.'
+    }[session?.endReason];
     return res.status(401).json({
-      error: idle ? 'Signed out after inactivity' : 'Session ended. Please sign in again.',
+      error: idle ? 'Signed out after inactivity' : why || 'Session ended. Please sign in again.',
       code: idle ? 'SESSION_IDLE' : 'SESSION_ENDED'
     });
   }
@@ -208,5 +227,7 @@ module.exports = {
   setIdleMinutes,
   createSession,
   touchSession,
-  endSession
+  endSession,
+  endUserSessions,
+  listUserSessions
 };

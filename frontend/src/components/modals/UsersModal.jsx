@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Users, X, Plus, Shield, Eye, KeyRound, Trash2, Check, Clock } from 'lucide-react';
+import { Users, X, Plus, Shield, Eye, KeyRound, Trash2, Check, Clock, LogOut } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 
 export default function UsersModal({
@@ -180,7 +180,23 @@ export default function UsersModal({
       setResetPwUserId(null);
       setResetPwValue('');
       setResetPwConfirmValue('');
-      showToast('Password updated successfully');
+      showToast(data.sessionsEnded ? `Password updated · ${data.sessionsEnded} session(s) signed out` : 'Password updated successfully');
+      loadUsers();
+    } catch (err) {
+      showToast(err.message);
+    }
+  };
+
+  // 9.6.0: sign a user out on every device (never this browser's own session)
+  const handleEndSessions = async (userObj) => {
+    const self = userObj.id === currentUser.id;
+    if (!window.confirm(self ? 'Sign out your other devices? This browser stays signed in.' : `Sign "${userObj.username}" out on every device?`)) return;
+    try {
+      const resp = await apiFetch(`/users/${userObj.id}/end-sessions`, { method: 'POST' });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Could not end sessions');
+      showToast(`${data.ended} session(s) signed out`);
+      loadUsers();
     } catch (err) {
       showToast(err.message);
     }
@@ -351,6 +367,11 @@ export default function UsersModal({
                             Current Session
                           </span>
                         )}
+                        {u.activeSessions > 0 && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20" title="Devices or browsers this user is signed in on" data-testid="user-sessions">
+                            signed in on {u.activeSessions}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-neutral-500">
                         {u.role === 'admin'
@@ -453,6 +474,17 @@ export default function UsersModal({
                         >
                           <KeyRound className="w-3.5 h-3.5" />
                         </button>
+
+                        {(u.id === currentUser.id ? u.activeSessions > 1 : u.activeSessions > 0) && (
+                          <button
+                            onClick={() => handleEndSessions(u)}
+                            className="p-1.5 bg-neutral-900 border border-neutral-700 hover:border-neutral-500 text-neutral-300 rounded-lg"
+                            title={u.id === currentUser.id ? 'Sign out my other devices' : 'Sign out on every device'}
+                            data-testid="end-sessions"
+                          >
+                            <LogOut className="w-3.5 h-3.5" />
+                          </button>
+                        )}
 
                         {u.id !== currentUser.id && (
                           <button

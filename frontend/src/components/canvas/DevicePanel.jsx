@@ -134,6 +134,44 @@ function Chart({ data, range, width = 328 }) {
 }
 
 // ------------------------------------------------------------------ parts
+// 9.6.1: TopoForge's own ping history (works without Zabbix)
+function PingHistory({ nodeId, width }) {
+  const [range, setRange] = useState('1h');
+  const [kind, setKind] = useState('latency');
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    const load = () => getJson(`/ping/history/${encodeURIComponent(nodeId)}?range=${range}`).then((d) => { if (live) { setData(d); setErr(''); } }).catch((e) => live && setErr(e.message));
+    load();
+    const t = setInterval(load, 60000);
+    return () => { live = false; clearInterval(t); };
+  }, [nodeId, range]);
+  if (err) return <div className="text-neutral-500" data-testid="panel-ping-error">Ping history: {err}</div>;
+  if (!data) return <Loader2 className="w-4 h-4 animate-spin text-neutral-500" />;
+  if (!data.host) return <div className="text-neutral-500">No address to ping for this device.</div>;
+  return (
+    <div data-testid="panel-ping">
+      <div className="flex items-center gap-2 mb-1.5">
+        <div className="flex rounded-lg border border-neutral-700 overflow-hidden">
+          {[['latency', 'Latency'], ['loss', 'Loss']].map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setKind(k)} className={`px-2 py-0.5 text-[11px] ${kind === k ? 'bg-sky-600 text-white' : 'text-neutral-400 hover:text-white'}`}>{l}</button>
+          ))}
+        </div>
+        <span className="flex-1 text-[10px] text-neutral-500 font-mono truncate" data-testid="panel-ping-availability">
+          {data.host}{data.availability != null ? ` · up ${data.availability}%` : ''}
+        </span>
+        <div className="flex rounded-lg border border-neutral-700 overflow-hidden">
+          {['1h', '24h'].map((r) => (
+            <button key={r} type="button" onClick={() => setRange(r)} className={`px-2 py-0.5 text-[11px] ${range === r ? 'bg-sky-600 text-white' : 'text-neutral-400 hover:text-white'}`}>{r}</button>
+          ))}
+        </div>
+      </div>
+      <Chart data={data[kind]} range={range} width={width} />
+    </div>
+  );
+}
+
 function Section({ title, icon: Icon, right, children, testid }) {
   return (
     <section className="px-4 py-3 border-t border-neutral-800" data-testid={testid}>
@@ -578,6 +616,13 @@ export default function DevicePanel({ node, nodes = [], isAdmin, onClose, onOpen
             </>
           )}
         </Section>
+
+        {/* TopoForge ping */}
+        {id && node?.type !== 'remote_peer' && (
+          <Section title="Ping (TopoForge)" icon={Wifi} testid="panel-ping-section" right={<span className="text-[10px] text-neutral-600">kept 24 h</span>}>
+            <PingHistory nodeId={id} width={panelWidth - 32} />
+          </Section>
+        )}
 
         {/* problems */}
         {z && (

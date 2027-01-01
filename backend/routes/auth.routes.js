@@ -2,7 +2,7 @@ const express = require('express');
 const { db } = require('../db/database');
 const {
   verifyPassword, signToken, requireAuth, requireAdmin,
-  getIdleMinutes, setIdleMinutes, createSession, touchSession, endSession
+  getIdleMinutes, setIdleMinutes, createSession, touchSession, endSession, endUserSessions, listUserSessions
 } = require('../middleware/auth');
 const { normalizeIp } = require('../services/auditLog.service');
 
@@ -49,6 +49,21 @@ router.post('/logout', requireAuth, (req, res) => {
   const reason = req.body?.reason === 'idle' ? 'idle' : 'logout';
   endSession(req.session.id, reason);
   res.json({ ok: true });
+});
+
+// 9.6.0: the caller's own open sessions, and "sign out other devices"
+router.get('/sessions', requireAuth, (req, res) => {
+  res.json({ sessions: listUserSessions(req.user.id).map((s) => ({ ...s, current: s.id === req.session.id })) });
+});
+
+router.post('/logout-others', requireAuth, (req, res) => {
+  const ended = endUserSessions(req.user.id, { exceptSid: req.session.id, reason: 'signed_out_elsewhere' });
+  require('../services/auditLog.service').recordAuditLog({
+    username: req.user.username, userRole: req.user.role,
+    ipAddress: req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket?.remoteAddress || '',
+    category: 'auth', action: 'SESSIONS_ENDED', targetName: req.user.username, details: `Signed out ${ended} other session(s)`
+  });
+  res.json({ ended });
 });
 
 // Admin: sign-out after inactivity

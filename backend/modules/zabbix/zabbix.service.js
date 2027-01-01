@@ -130,6 +130,8 @@ function postJsonRpc(apiUrl, payloadObj, bearerToken = '', ignoreTlsErrors = tru
 
     if (isHttps) {
       reqOptions.rejectUnauthorized = !ignoreTlsErrors;
+      // 9.6.0: your own CA (NetBox > Connection settings > CA file) when the certificate is checked
+      if (!ignoreTlsErrors) Object.assign(reqOptions, require('../../services/tls.service').caOptions());
     }
 
     const req = transport.request(reqOptions, (res) => {
@@ -163,7 +165,7 @@ function postJsonRpc(apiUrl, payloadObj, bearerToken = '', ignoreTlsErrors = tru
     });
 
     req.on('error', (err) => {
-      reject(new Error(`Zabbix connection failed: ${err.message}`));
+      reject(new Error(`Zabbix connection failed: ${err.message}${require('../../services/tls.service').tlsHint(err, 'Zabbix')}`));
     });
 
     req.write(bodyStr);
