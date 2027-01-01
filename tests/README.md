@@ -54,7 +54,7 @@ A test whose needs are missing is reported as `SKIP`, not as a failure.
 | `fakes/fake_netbox.js` | NetBox 4.x API with two sites (HQ, Branch), devices, interfaces, cables, VLANs, IPs; writable |
 | `fakes/fake_zabbix.js` | Zabbix 7 JSON-RPC: hosts, items, history, trends, problems, acknowledge |
 | `fakes/fake_devices.py` | SSH devices (IOS, NX-OS, Junos) from `collector/tests/recorded`, FortiGate REST |
-| `e2e/e2e*.js` | One file per release; the header says what it covers (`// @title`), what it needs (`// @needs`) and extra server settings (`// @env`; `@FAKES@` and `@TMP@` are replaced with the fakes folder and the temporary folder) |
+| `e2e/e2e*.js` | One file per release; the header says what it covers (`// @title`), what it needs (`// @needs`) and extra server settings (`// @env`; `@FAKES@`, `@TMP@` and `@PATH@` are replaced with the fakes folder, the temporary folder and the current PATH; the server always runs with the same node as the tests) |
 
 ## Writing a new test
 

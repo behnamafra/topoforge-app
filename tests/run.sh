@@ -132,6 +132,8 @@ stop_test_servers() {
   for p in "${SRV[@]:-}" "${NB[@]:-}" "${ZB[@]:-}"; do [[ -n "$p" ]] && wait "$p" 2>/dev/null; done
   SRV=(); NB=(); ZB=()
 }
+# the node that installed node_modules (an @env PATH must not switch to another node: native modules differ)
+NODE_BIN="$(command -v node)"
 start_test_servers() { # $1 = test name
   local t="$1" envline
   rm -rf "$BK" "$TMP/cfg"; mkdir -p "$BK" "$TMP/cfg"
@@ -140,9 +142,9 @@ start_test_servers() { # $1 = test name
   node "$TESTS/fakes/fake_netbox.js" > "$TMP/$t.netbox.log" 2>&1 & NB=($!)
   node "$TESTS/fakes/fake_zabbix.js" > "$TMP/$t.zabbix.log" 2>&1 & ZB=($!)
   envline="$(sed -n 's#^// @env ##p' "$TESTS/e2e/$t.js" | head -1)"
-  envline="${envline//@FAKES@/$TESTS/fakes}"; envline="${envline//@TMP@/$TMP}"
+  envline="${envline//@FAKES@/$TESTS/fakes}"; envline="${envline//@TMP@/$TMP}"; envline="${envline//@PATH@/$PATH}"
   # shellcheck disable=SC2086
-  (cd "$BK" && exec env "${BASE_ENV[@]}" TOPOFORGE_CONFIG_DIR="$TMP/cfg" $envline node server.js) > "$TMP/$t.server.log" 2>&1 & SRV=($!)
+  (cd "$BK" && exec env "${BASE_ENV[@]}" TOPOFORGE_CONFIG_DIR="$TMP/cfg" $envline "$NODE_BIN" server.js) > "$TMP/$t.server.log" 2>&1 & SRV=($!)
   for _ in $(seq 1 60); do
     [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3998/api/sites)" == "401" ]] && return 0
     sleep 0.25

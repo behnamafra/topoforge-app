@@ -1,5 +1,5 @@
 // @title 9.6.1: ping - several pings per check, down after N failures, TCP ports, one check per address, history
-// @env PATH=@FAKES@/bin:/usr/local/bin:/usr/bin:/bin FAKE_PING_DIR=@TMP@/fakeping
+// @env PATH=@FAKES@/bin:@PATH@ FAKE_PING_DIR=@TMP@/fakeping
 // 9.6.1 end-to-end. The fake ping (tests/fakes/bin/ping) logs every call and can drop replies per host.
 const fs = require('fs');
 const path = require('path');

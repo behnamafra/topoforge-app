@@ -1,5 +1,11 @@
 # Changelog
 
+## 9.6.2 - 2027-01-01
+
+### Fixed
+- Tests: the test server always runs with the same node as the tests (e2e961 failed on GitHub
+  because its PATH picked the runner's other Node version).
+
 ## 9.6.1 - 2027-01-01
 
 ### Changed
