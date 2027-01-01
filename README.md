@@ -49,9 +49,17 @@
 | :---: | :---: |
 | ![NetBox Integration](docs/screenshots/netbox-import.png) | ![Quick Search](docs/screenshots/quick-search.png) |
 
-| Device Discovery |
+| Device Discovery | Device Panel: Zabbix Health, Ping History, Configuration |
+| :---: | :---: |
+| ![Device Discovery](docs/screenshots/discovery.png) | ![Device Panel](docs/screenshots/device-panel.png) |
+
+| Configuration History: Diff Between Two Versions | History of a Deleted Device (Time Left) |
+| :---: | :---: |
+| ![Configuration diff](docs/screenshots/configs-diff.png) | ![Configuration history of a deleted device](docs/screenshots/config-history.png) |
+
+| Link Traffic Layer on a Custom Site |
 | :---: |
-| ![Device Discovery](docs/screenshots/discovery.png) |
+| ![Link Traffic](docs/screenshots/link-traffic.png) |
 
 ---
 
@@ -101,14 +109,18 @@
 - **Continuous operation:** per-site **schedules**, stale marking, in-app **alerts** (bell in the top bar), retention settings.
 - A Python **collector** that pulls jobs from the backend (no listening ports), with leases, retries, one session per device and strict, versioned data contracts (`facts/v1`, `config/v1`).
 
-### 🗄️ Configuration Archive
+### 🗄️ Configuration Archive & Config History
 - **Backups** of IOS / IOS-XE and NX-OS (`show running-config`, enable mode when an enable secret is set), Junos (`show configuration | display set`) and FortiGate (REST backup of all VDOMs), read-only.
 - A **new version only when the configuration changed**: secrets hidden and volatile lines (timestamps, `ntp clock-period`, re-encrypted FortiOS `ENC` values…) ignored before comparing.
 - Versions stored **encrypted** (AES-256-GCM) in TopoForge's own database; **no Ansible or other server** needed.
-- **Device Discovery › Configs:** versions per device, **diff** (one column or side by side), view, download; passwords, keys and communities shown as `•••`; full text only through the admin download (audit log).
+- **Config history of every device** (Device Discovery › Configs):
+  - a list of **versions** with the time, lines added / removed against the previous version (`+3 −1`), size, how often it was seen again, and **Kept until** (or *kept* for the newest versions);
+  - **compare any two versions** (one column or side by side, changed lines paired) and **view** any version;
+  - **download** a version; passwords, keys and communities are shown as `•••`, the full text only in the admin download (audit log);
+  - the **device panel** shows the last change (`+added −removed`), last backup and number of versions, with **History & diff** and **Back up now** buttons.
 - **Schedules › Back up configs**, alerts **`config_changed`** (+added −removed) and **`config_failed`**, **Back up config now** from the canvas and the device panel.
 - **Retention:** 90 days, always the newest 10 per device (both settings); every version shows when it will be deleted.
-- **Deleted devices** keep their history (view, compare, download) until it expires; a new target with the **same name continues it**; **Delete history** ends it.
+- **History of deleted devices:** removing a device from Discovery keeps its config history under **Deleted devices** (view, compare, download) with **"gone in N days"** and the exact date; a new target with the **same name continues the history**; **Delete history** (admin, audited) ends it at once.
 
 ### 📡 Live Monitoring
 - **Ping:** ICMP (3 echoes per check: real packet loss and average latency) with TCP fallback (URL port, then **configurable ports**, default 443, 80, 22) or pure TCP mode; **down after N failed checks** in a row (no flapping); one check per address; **24 h history**; probe-traffic estimate.
@@ -149,7 +161,7 @@
 | 9.5.1 / 9.5.2 | **Tests in the repository** (`tests/run.sh`) and **GitHub Actions** |
 | 9.6.0 | Security: sessions can be ended, backend on 127.0.0.1, NetBox **TLS verification** and CA file, **secrets check** |
 | 9.6.1 / 9.6.2 | **Ping:** several echoes per check, down after N failures, configurable TCP ports, one check per address, 24 h history |
-| 9.7.0 / 9.7.1 | **Configuration archive** (collector 0.6.0); history of deleted devices |
+| 9.7.0 / 9.7.1 | **Configuration archive and config history** (collector 0.6.0): versions only on change, diff, alerts, retention; deleted devices keep their history, same name continues it |
 | 9.8.0 | **Frontend restructure:** shared helpers, folders by feature, `App.jsx` split from ~2,550 to ~700 lines (no change in behaviour) |
 
 Full history: [`CHANGELOG.md`](CHANGELOG.md).
