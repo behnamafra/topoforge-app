@@ -8,7 +8,9 @@
 const { getSetting, setSetting } = require('../../services/settings.service');
 const { DiscoveryError } = require('./discovery.service');
 
-const LIMITS = { staleDays: [1, 365, 30], alertRetentionDays: [7, 730, 90], historyDays: [7, 365, 30] };
+// 9.7.0: configKeepDays / configKeepMin - configuration versions older than configKeepDays are deleted,
+//        but the newest configKeepMin of each device always stay
+const LIMITS = { staleDays: [1, 365, 30], alertRetentionDays: [7, 730, 90], historyDays: [7, 365, 30], configKeepDays: [7, 3650, 90], configKeepMin: [1, 1000, 10] };
 
 function getAutomation() {
   let raw = {};

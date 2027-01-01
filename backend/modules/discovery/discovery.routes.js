@@ -131,6 +131,10 @@ router.get('/automation', wrap(() => automation.getAutomation()));
 router.put('/automation', wrap((req) => {
   const out = automation.updateAutomation(req.body || {});
   alerts.checkStale();
+  // 9.7.1: new config retention applies at once
+  if (req.body?.configKeepDays !== undefined || req.body?.configKeepMin !== undefined) {
+    try { require('../configs/configs.service').prune(); } catch (err) { console.error('[Configs] retention:', err.message); }
+  }
   return out;
 }));
 router.get('/alerts', wrap((req) => alerts.list({ status: req.query.status || 'active', limit: req.query.limit })));
@@ -234,6 +238,8 @@ collectorRouter.post('/lease', (req, res) => {
   const caps = Array.isArray(req.body?.capabilities) ? req.body.capabilities.map(String) : [];
   svc.touchCollector(collectorId, req.body?.version, caps);
   let payload = svc.leaseJob(collectorId, caps);
+  // 9.7.0: configuration backups (collector >= 0.6.0 advertises "config")
+  if (!payload && caps.includes('config')) payload = require('../configs/configs.service').lease(collectorId);
   // Phase 5: device jobs first, then a subnet sweep (collector >= 0.5.0 advertises "sweep")
   if (!payload && caps.includes('sweep')) payload = newdev.leaseSweep(collectorId);
   return res.json({ job_payload: payload });
@@ -243,6 +249,15 @@ collectorRouter.post('/jobs/:id/result', (req, res) => {
   try {
     const collectorId = String(req.body?.collector_id || '');
     svc.touchCollector(collectorId);
+    const configs = require('../configs/configs.service');
+    if (configs.isConfigJob(req.params.id)) {
+      const cj = configs.complete(req.params.id, collectorId, {
+        status: req.body?.status === 'done' ? 'done' : 'failed',
+        data: req.body?.data,
+        error: req.body?.error
+      });
+      return res.json({ success: true, status: cj.status });
+    }
     const job = svc.completeJob(req.params.id, collectorId, {
       status: req.body?.status === 'done' ? 'done' : 'failed',
       data: req.body?.data,

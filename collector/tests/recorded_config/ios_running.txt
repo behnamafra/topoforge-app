@@ -1,0 +1,64 @@
+Building configuration...
+
+Current configuration : 2817 bytes
+!
+! Last configuration change at 09:12:44 IRST Tue Dec 29 2026 by netops
+! NVRAM config last updated at 09:13:02 IRST Tue Dec 29 2026 by netops
+!
+version 15.0
+no service pad
+service timestamps debug datetime msec
+service password-encryption
+!
+hostname ACC-FL2-01
+!
+boot-start-marker
+boot-end-marker
+!
+enable secret 5 $1$mERr$hx5rVt7rPNoS4wqbXKX7m0
+!
+username netops privilege 15 secret 5 $1$Xk2c$Q0sWw7Ruyv1GkTcmt9c3r/
+username backup privilege 1 password 7 0822455D0A16
+aaa new-model
+!
+aaa authentication login default group tacacs+ local
+!
+clock timezone IRST 3 30
+ntp clock-period 36029056
+!
+vlan 10
+ name USERS
+vlan 20
+ name VOICE
+!
+interface GigabitEthernet0/1
+ description UPLINK-DIST-B1-01
+ switchport mode trunk
+!
+interface GigabitEthernet0/2
+ description PC-ROOM-204
+ switchport access vlan 10
+ switchport mode access
+!
+interface Vlan10
+ ip address 10.10.10.12 255.255.255.0
+ standby 1 authentication md5 key-string HsrpKey2026
+!
+router ospf 1
+ area 0 authentication message-digest
+!
+ip ospf message-digest-key 1 md5 7 094F471A1A0A
+snmp-server community Publ1cR0 RO
+snmp-server community Wr1teRW RW 99
+snmp-server user nms-user nms-group v3 auth sha AuthPass123 priv aes 128 PrivPass123
+tacacs-server host 10.0.0.5 key 7 104D000A0618
+radius-server key Rad1usKey
+crypto isakmp key VpnPsk2026 address 203.0.113.10
+!
+line con 0
+ password 7 02050D480809
+line vty 0 4
+ password 7 110A1016141D
+ transport input ssh
+!
+end

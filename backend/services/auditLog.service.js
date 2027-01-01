@@ -366,6 +366,12 @@ function buildAuditEvent(req, res, preState) {
 
   // Device discovery (names only - credential secrets are never logged)
   if (resource === 'internal') return null;
+  // 9.7.0 configuration archive (downloads are logged by the route itself)
+  if (resource === 'configs') {
+    if (res.statusCode >= 400 || subPath !== 'backup') return null;
+    const scope = body.nodeId ? `device ${body.nodeId}` : body.siteId ? `site ${body.siteId}` : `${(body.targetIds || []).length} device(s)`;
+    return { category: 'discovery', action: 'CONFIG_BACKUP', targetName: scope, details: `Configuration backup started (${scope})` };
+  }
   if (resource === 'discovery') {
     const what = subPath || 'discovery';
     if (subPath === 'policies') {

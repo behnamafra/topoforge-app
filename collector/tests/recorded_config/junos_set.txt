@@ -1,0 +1,13 @@
+## Last commit: 2026-12-29 09:30:00 IRST by netops
+set version 21.4R3-S5.4
+set system host-name SRX-EDGE-01
+set system root-authentication encrypted-password "$6$abcd$RootHashValueGoesHere0123456789"
+set system login user netops class super-user
+set system login user netops authentication encrypted-password "$6$efgh$UserHashValueGoesHere9876543210"
+set system services ssh
+set snmp community JunCommunity authorization read-only
+set security ike policy IKE-POL pre-shared-key ascii-text "$9$PskValueEncoded123"
+set protocols ospf area 0.0.0.0 interface ge-0/0/1.0 authentication md5 1 key "$9$Md5KeyEncoded456"
+set interfaces ge-0/0/0 description UPLINK-ISP
+set interfaces ge-0/0/0 unit 0 family inet address 203.0.113.2/30
+set interfaces ge-0/0/1 unit 0 family inet address 10.0.1.1/24

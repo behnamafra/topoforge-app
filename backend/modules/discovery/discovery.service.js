@@ -242,6 +242,12 @@ function saveTarget(input, id = null) {
     if (String(err.message).includes('UNIQUE')) throw new DiscoveryError(`Another target already uses ${mgmtIp}`, 409);
     throw err;
   }
+  // 9.7.1: a device deleted earlier with the same name: its configuration history continues here
+  try {
+    require('../configs/configs.service').reattachByName(id);
+  } catch (err) {
+    console.error('[Discovery] config history:', err.message);
+  }
   return targetToPublic(db.prepare('SELECT * FROM discovery_targets WHERE id = ?').get(id));
 }
 
@@ -252,6 +258,17 @@ function deleteTarget(id) {
   db.transaction(() => {
     db.prepare("UPDATE discovery_jobs SET status = 'cancelled', finished_at = ? WHERE target_id = ? AND status IN ('queued', 'running')").run(now(), id);
     db.prepare('DELETE FROM discovery_results WHERE target_id = ?').run(id);
+    // Phase 13 / 9.7.1: its configuration versions stay (Configs > Deleted devices) until retention removes them;
+    // a new target with the same name continues the history
+    db.prepare("UPDATE config_jobs SET status = 'cancelled', finished_at = ? WHERE target_id = ? AND status IN ('queued', 'running')").run(now(), id);
+    if (db.prepare('SELECT 1 FROM config_snapshots WHERE target_id = ? LIMIT 1').get(id)) {
+      db.prepare(
+        `INSERT INTO config_devices (target_id, name, mgmt_ip, site_id, deleted_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(target_id) DO UPDATE SET name = excluded.name, mgmt_ip = excluded.mgmt_ip, site_id = excluded.site_id, deleted_at = excluded.deleted_at`
+      ).run(id, row.name, row.mgmt_ip, row.site_id, now());
+    } else {
+      db.prepare('DELETE FROM config_state WHERE target_id = ?').run(id);
+    }
     db.prepare('DELETE FROM discovery_targets WHERE id = ?').run(id);
   })();
   notifyFinished(open);
@@ -398,9 +415,12 @@ const leaseTx = db.transaction((collectorId, capabilities) => {
          AND NOT EXISTS (
            SELECT 1 FROM discovery_jobs r JOIN discovery_targets rt ON rt.id = r.target_id
            WHERE r.status = 'running' AND r.lease_until >= ? AND rt.mgmt_ip = tg.mgmt_ip AND r.id != j.id)
+         AND NOT EXISTS (
+           SELECT 1 FROM config_jobs c JOIN discovery_targets ct ON ct.id = c.target_id
+           WHERE c.status = 'running' AND c.lease_until >= ? AND ct.mgmt_ip = tg.mgmt_ip)
        ORDER BY j.created_at LIMIT 1`
     )
-    .get(...kinds, t, t);
+    .get(...kinds, t, t, t);
   if (!job) return null;
 
   db.prepare(
@@ -510,7 +530,9 @@ function getStatus() {
     // Phase 1 needs a collector that advertises "facts" (collector >= 0.2.0)
     inventorySupported: online.some((c) => (c.capabilities || []).includes('facts')),
     // Phase 5 subnet sweeps need collector >= 0.5.0
-    sweepSupported: online.some((c) => (c.capabilities || []).includes('sweep'))
+    sweepSupported: online.some((c) => (c.capabilities || []).includes('sweep')),
+    // Phase 13 configuration backups need collector >= 0.6.0
+    configSupported: online.some((c) => (c.capabilities || []).includes('config'))
   };
 }
 

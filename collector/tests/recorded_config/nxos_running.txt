@@ -1,0 +1,20 @@
+!Command: show running-config
+!Running configuration last done at: Tue Dec 29 09:20:11 2026
+!Time: Fri Jan  1 08:00:00 2027
+
+version 9.3(8) Bios:version 05.45
+hostname N9K-CORE-01
+feature tacacs+
+feature lacp
+username admin password 5 $5$KLMNOP$abcdefghijklmnopqrstuvwxyz0123456789ABCDE  role network-admin
+username netops password 5 $5$QRSTUV$zyxwvutsrqponmlkjihgfedcba9876543210EDCBA  role network-operator
+tacacs-server key 7 "N9kTacKey"
+snmp-server user nms network-admin auth sha 0x1234abcd priv aes-128 0x5678ef01 localizedkey
+snmp-server community N9kCommunity group network-operator
+vlan 1,10,20
+interface Ethernet1/1
+  description to DIST-B1-01
+  switchport mode trunk
+interface mgmt0
+  vrf member management
+  ip address 10.0.0.13/24

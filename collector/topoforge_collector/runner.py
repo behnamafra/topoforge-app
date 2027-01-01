@@ -9,6 +9,7 @@ from .drivers.base import Credential, DriverError, ProbeResult
 from .drivers.fortigate import FortiGateDriver
 from .drivers.snmp import SnmpDriver
 from .drivers.ssh_cli import NETMIKO_TYPES, SshCliDriver
+from .normalize.config_schema import MAX_CHARS, ConfigResult
 from .normalize.schema import DeviceFacts, Facts, Target
 
 SUPPORTED_DRIVERS = ("auto", "snmp", "ios", "nxos", "junos", "fortigate")
@@ -182,8 +183,54 @@ def run_facts(job: dict) -> dict:
     return facts.to_wire()
 
 
+def run_config(job: dict) -> dict:
+    """Phase 13: the device's configuration as text (config/v1). Needs the SSH or API credential."""
+    target = job["target"]
+    creds = job.get("credentials") or {}
+    host = target["mgmt_ip"]
+    driver = target.get("driver") or "auto"
+    if driver not in SUPPORTED_DRIVERS:
+        raise DriverError(f"Unknown driver {driver!r}")
+    if driver == "snmp":
+        raise DriverError("This target is read over SNMP only: a configuration backup needs an SSH or API credential")
+    timeout = float(job.get("timeout_sec") or 60)
+    primary_cred = Credential.from_wire(creds.get("primary"))
+    if primary_cred is None:
+        raise DriverError("A configuration backup needs the target's SSH or API credential (SNMP cannot read it)")
+
+    started = time.monotonic()
+    warnings: list[str] = []
+    platform_hint = driver if driver in NETMIKO_TYPES else target.get("platform_hint")
+    if platform_hint not in NETMIKO_TYPES and primary_cred.kind == "ssh":
+        snmp_cred = Credential.from_wire(creds.get("snmp"))
+        if snmp_cred is not None:
+            try:
+                platform_hint = SnmpDriver(host, snmp_cred, timeout=5).probe().device.platform
+            except DriverError as e:
+                warnings.append(f"snmp: {e}")
+    d = _primary_driver(driver, host, primary_cred, platform_hint, timeout)
+    if d is None or not hasattr(d, "config"):
+        raise DriverError("No driver can read the configuration of this target")
+    text, fmt, w = d.config()
+    if len(text) > MAX_CHARS:
+        raise DriverError(f"The configuration is larger than {MAX_CHARS // (1024 * 1024)} MB")
+    result = ConfigResult(
+        target=Target(target_id=target["id"], mgmt_ip=host, netbox_device_id=target.get("netbox_device_id")),
+        collected_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        driver=d.name,
+        transport=d.transport,
+        duration_ms=int((time.monotonic() - started) * 1000),
+        format=fmt,
+        text=text,
+        warnings=warnings + w,
+    )
+    return result.to_wire()
+
+
 def run_job(job: dict) -> dict:
     kind = job.get("job", {}).get("kind")
+    if kind == "config":
+        return run_config(job)
     if kind == "probe":
         return run_probe(job)
     if kind == "facts":

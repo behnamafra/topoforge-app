@@ -11,7 +11,8 @@ import {
   Radar,
   RefreshCw,
   PanelRight,
-  Cable
+  Cable,
+  FileCode2
 } from 'lucide-react';
 import { LINK_COLORS } from '../../constants/topology';
 
@@ -275,6 +276,24 @@ export default function CanvasContextMenu({
                 <span>Refresh from NetBox</span>
               </button>
             )}
+          </div>
+        )}
+
+        {/* 9.7.0: configuration backup of this device (admins; needs a Device Discovery target with SSH/API) */}
+        {isAdmin && !isRemotePeer && node.type !== 'cloud' && (
+          <div className="py-1 border-t border-neutral-800" data-testid="node-config-menu">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                window.dispatchEvent(new CustomEvent('topoforge:backup-config', { detail: { nodeId: node.id, name: node.name } }));
+              }}
+              className="w-full px-3.5 py-1.5 text-left text-neutral-200 hover:bg-neutral-800 flex items-center gap-2.5 transition-colors"
+              title="The collector reads the device's configuration now; a new version is kept if it changed"
+            >
+              <FileCode2 className="w-3.5 h-3.5 text-violet-300" />
+              <span>Back up config now</span>
+            </button>
           </div>
         )}
 

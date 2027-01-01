@@ -22,6 +22,8 @@ const { attachSshWebSocketServer } = require('./services/sshTerminal.service');
 
 const app = express();
 app.use(cors());
+// 9.7.0: configuration backups from the local collector can be large (a big FortiGate: tens of MB)
+app.use('/api/internal/collector', express.json({ limit: '50mb' }));
 app.use(express.json({ limit: '10mb' }));
 
 // 4. Mount core API routes

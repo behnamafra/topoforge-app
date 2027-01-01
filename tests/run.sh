@@ -101,7 +101,7 @@ echo "Temporary folder: $TMP"
 # ---------------------------------------------------------------- fake devices (once)
 FAKES_PID=""
 if (( HAVE_COLLECTOR )); then
-  TF_ROOT="$ROOT" "$PY" "$TESTS/fakes/fake_devices.py" > "$TMP/fake_devices.log" 2>&1 &
+  TF_ROOT="$ROOT" TF_TMP="$TMP" "$PY" "$TESTS/fakes/fake_devices.py" > "$TMP/fake_devices.log" 2>&1 &
   FAKES_PID=$!; PIDS+=("$FAKES_PID")
   for _ in $(seq 1 40); do grep -q "fakes up" "$TMP/fake_devices.log" 2>/dev/null && break; sleep 0.25; done
   grep -q "fakes up" "$TMP/fake_devices.log" || { echo "fake devices did not start:"; tail -5 "$TMP/fake_devices.log"; HAVE_COLLECTOR=0; }

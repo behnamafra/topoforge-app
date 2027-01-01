@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   X, Cpu, MemoryStick, Thermometer, Timer, Activity, Wifi, AlertTriangle, CheckCircle2, ExternalLink,
-  Terminal, ScanLine, Loader2, Server, Database, Clock, Info, Network, Link2, Search, ArrowDown, ArrowUp, ChevronRight
+  Terminal, ScanLine, Loader2, Server, Database, Clock, Info, Network, Link2, Search, ArrowDown, ArrowUp, ChevronRight, FileCode2, Play
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { ifKey } from '../../utils/ifname';
@@ -168,6 +168,65 @@ function PingHistory({ nodeId, width }) {
         </div>
       </div>
       <Chart data={data[kind]} range={range} width={width} />
+    </div>
+  );
+}
+
+// 9.7.0: configuration backups of this device (times and counts for everyone; history and backup for admins)
+function ConfigSummary({ nodeId, isAdmin }) {
+  const [s, setS] = useState(null);
+  const [err, setErr] = useState('');
+  const [waiting, setWaiting] = useState(false);
+  const load = useCallback(() => getJson(`/configs/node/${encodeURIComponent(nodeId)}/summary`).then((d) => { setS(d); setErr(''); return d; }).catch((e) => { setErr(e.message); return null; }), [nodeId]);
+  useEffect(() => { setS(null); load(); }, [load]);
+  useEffect(() => {
+    let timer = null, tries = 0, before = null;
+    const onQueued = (e) => {
+      if (e.detail?.nodeId !== nodeId) return;
+      before = s?.lastOkAt || null;
+      setWaiting(true);
+      tries = 0;
+      clearInterval(timer);
+      timer = setInterval(async () => {
+        tries++;
+        const d = await load();
+        if ((d && (d.lastOkAt !== before || d.lastError)) || tries > 60) { clearInterval(timer); setWaiting(false); }
+      }, 3000);
+    };
+    window.addEventListener('topoforge:config-backup-queued', onQueued);
+    return () => { window.removeEventListener('topoforge:config-backup-queued', onQueued); clearInterval(timer); };
+  }, [nodeId, load, s?.lastOkAt]);
+  if (err) return <div className="text-neutral-500">{err}</div>;
+  if (!s) return <Loader2 className="w-4 h-4 animate-spin text-neutral-500" />;
+  if (!s.target) return <div className="text-neutral-500" data-testid="panel-config-none">Not in Device Discovery: no configuration backups.</div>;
+  return (
+    <div className="space-y-1.5" data-testid="panel-config">
+      {s.versions ? (
+        <>
+          <div className="flex justify-between"><span className="text-neutral-400">Last change</span>
+            <span className="text-neutral-200" data-testid="panel-config-changed" title={s.lastChangedAt ? new Date(s.lastChangedAt).toLocaleString() : ''}>
+              {s.lastChangedAt ? ago(s.lastChangedAt) : 'none seen yet'}
+              {s.lastChange && <span className="ml-1.5 font-mono"><span className="text-emerald-400">+{s.lastChange.added}</span> <span className="text-red-400">−{s.lastChange.removed}</span></span>}
+            </span>
+          </div>
+          <div className="flex justify-between"><span className="text-neutral-400">Last backup</span><span className="text-neutral-300">{ago(s.lastOkAt || s.lastSeenAt)} · {s.versions} version{s.versions === 1 ? '' : 's'}</span></div>
+        </>
+      ) : (
+        <div className="text-neutral-500">{s.target.canBackUp ? 'Not backed up yet.' : `Cannot back up: ${s.target.reason}.`}</div>
+      )}
+      {s.lastError && <div className="text-red-300 flex gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />{s.lastError}</div>}
+      {isAdmin && (
+        <div className="flex gap-1.5 pt-1">
+          <button type="button" disabled={!s.target.canBackUp || waiting} onClick={() => window.dispatchEvent(new CustomEvent('topoforge:backup-config', { detail: { nodeId } }))} className="flex items-center gap-1 px-2 py-1 rounded-lg bg-neutral-800 border border-neutral-700 text-neutral-200 hover:bg-neutral-700 disabled:opacity-40" data-testid="panel-config-backup">
+            {waiting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}Back up now
+          </button>
+          {s.versions > 0 && (
+            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('topoforge:open-configs', { detail: { targetId: s.target.id } }))} className="flex items-center gap-1 px-2 py-1 rounded-lg bg-neutral-800 border border-neutral-700 text-violet-200 hover:bg-neutral-700" data-testid="panel-config-history">
+              <FileCode2 className="w-3 h-3" />History &amp; diff
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -621,6 +680,13 @@ export default function DevicePanel({ node, nodes = [], isAdmin, onClose, onOpen
         {id && node?.type !== 'remote_peer' && (
           <Section title="Ping (TopoForge)" icon={Wifi} testid="panel-ping-section" right={<span className="text-[10px] text-neutral-600">kept 24 h</span>}>
             <PingHistory nodeId={id} width={panelWidth - 32} />
+          </Section>
+        )}
+
+        {/* 9.7.0 configuration */}
+        {id && node?.type !== 'remote_peer' && node?.type !== 'cloud' && (
+          <Section title="Configuration" icon={FileCode2} testid="panel-config-section">
+            <ConfigSummary nodeId={id} isAdmin={isAdmin} />
           </Section>
         )}
 

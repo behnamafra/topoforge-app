@@ -27,6 +27,22 @@ NETMIKO_TYPES = {
     "junos": "juniper_junos",
 }
 VENDORS = {"ios": "Cisco", "nxos": "Cisco", "junos": "Juniper"}
+# Phase 13: the command that prints the whole configuration (read-only) and the format name of its output
+CONFIG_COMMANDS = {
+    "ios": ("show running-config", "ios"),
+    "nxos": ("show running-config", "nxos"),
+    "junos": ("show configuration | display set | no-more", "junos-set"),
+}
+
+
+def clean_config(text: str, platform: str) -> str:
+    """Drop the echo/prompt leftovers Netmiko may keep, keep the configuration itself unchanged."""
+    lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines) + "\n" if lines else ""
 
 
 def hostname_from_prompt(prompt: str, platform: str) -> str | None:
@@ -141,3 +157,38 @@ class SshCliDriver(Driver):
         return ProbeResult(device=device, transport="ssh", driver=self.name,
                            warnings=warnings + parse_warnings + if_warnings + nb_warnings,
                            interfaces=interfaces, vlans=vlans, neighbors=neighbors)
+
+    def config(self) -> tuple[str, str, list[str]]:
+        """Phase 13: the running configuration (show command only; no config mode, nothing written)."""
+        cmd, fmt = CONFIG_COMMANDS[self.platform]
+        conn = self._connect()
+        warnings: list[str] = []
+        try:
+            prompt = conn.find_prompt()
+            # IOS shows the running config only at privilege 15: enter enable mode when the credential has the secret
+            if self.platform == "ios" and prompt.strip().endswith(">"):
+                if self.credential.secret.get("enable_secret"):
+                    try:
+                        conn.enable()
+                    except Exception as e:  # noqa: BLE001
+                        raise DriverError(f"enable failed ({type(e).__name__}): check the enable secret on the credential") from e
+                else:
+                    warnings.append("user is not at privilege 15 and the credential has no enable secret")
+            budget = max(180, self.timeout * 4)  # a big Nexus or a stack prints for a while
+            try:
+                out = conn.send_command(cmd, read_timeout=budget, strip_command=True, strip_prompt=True)
+            except Exception as e:  # noqa: BLE001
+                raise DriverError(f"{cmd}: no complete answer ({type(e).__name__})") from e
+        finally:
+            try:
+                conn.disconnect()
+            except Exception:  # noqa: BLE001
+                pass
+        if is_cli_error(out):
+            hint = " (the SSH user needs privilege 15, or an enable secret on the credential)" if self.platform == "ios" else ""
+            raise DriverError(f"{cmd} was refused by the device{hint}")
+        text = clean_config(out, self.platform)
+        if len(text.strip().splitlines()) < 3:
+            raise DriverError(f"{cmd} returned almost nothing{' (privilege too low?)' if self.platform == 'ios' else ''}")
+        return text, fmt, warnings
+

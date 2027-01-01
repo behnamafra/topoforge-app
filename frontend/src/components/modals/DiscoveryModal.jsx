@@ -24,7 +24,8 @@ import {
   ChevronDown,
   ChevronRight,
   CalendarClock,
-  Bell
+  Bell,
+  FileCode2
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import InventoryTab from './InventoryTab';
@@ -32,6 +33,7 @@ import ChangesTab from './ChangesTab';
 import NewDevicesTab from './NewDevicesTab';
 import SchedulesTab from './SchedulesTab';
 import AlertsTab from './AlertsTab';
+import ConfigsTab from './ConfigsTab';
 
 const KIND_LABELS = { ssh: 'SSH', snmp_v2c: 'SNMP v2c', snmp_v3: 'SNMP v3', api_token: 'API token' };
 const DRIVER_LABELS = {
@@ -735,7 +737,7 @@ function TargetsTab({ targets, credentials, activeSite, reload, onToast }) {
 }
 
 // ------------------------------------------------------------------ modal
-export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, initialTab, initialTabKey }) {
+export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, initialTab, initialTabKey, initialFocus }) {
   const [tab, setTab] = useState('targets');
   // opened from the activity bar: go to that tab
   useEffect(() => {
@@ -809,6 +811,7 @@ export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, i
             ['inventory', 'Inventory', ClipboardList],
             ['changes', 'Changes', GitPullRequestArrow],
             ['newdevices', 'New devices', PackagePlus],
+            ['configs', 'Configs', FileCode2],
             ['schedules', 'Schedules', CalendarClock],
             ['alerts', `Alerts${alertSum?.open ? ` (${alertSum.open})` : ''}`, Bell]
           ].map(([key, label, Icon]) => (
@@ -842,6 +845,7 @@ export default function DiscoveryModal({ isOpen, onClose, activeSite, onToast, i
             />
           )}
           {tab === 'changes' && <ChangesTab onToast={onToast} focusId={focusChangeset} />}
+          {tab === 'configs' && <ConfigsTab activeSite={activeSite} status={status} onToast={onToast} focusTargetId={initialTab === 'configs' ? initialFocus : null} />}
           {tab === 'schedules' && <SchedulesTab onToast={onToast} />}
           {tab === 'alerts' && <AlertsTab onToast={onToast} onGo={setTab} />}
           {tab === 'newdevices' && (

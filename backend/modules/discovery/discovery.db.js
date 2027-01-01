@@ -306,6 +306,63 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_discovery_alerts_key ON discovery_alerts(key, resolved_at);
   CREATE INDEX IF NOT EXISTS idx_discovery_alerts_last ON discovery_alerts(last_at);
 `);
+// Phase 13 (9.7.0): configuration backups. Own job queue (discovery_jobs only allows probe/facts);
+// the lease of either queue never gives out a device that is busy in the other one.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS config_jobs (
+    id TEXT PRIMARY KEY,
+    target_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'cancelled')),
+    requested_by TEXT DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    lease_owner TEXT DEFAULT '',
+    lease_until INTEGER,
+    error TEXT DEFAULT '',
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    finished_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_config_jobs_status ON config_jobs(status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_config_jobs_target ON config_jobs(target_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS config_snapshots (
+    id TEXT PRIMARY KEY,
+    target_id TEXT NOT NULL,
+    collected_at INTEGER NOT NULL,      -- first read with this content
+    last_seen_at INTEGER NOT NULL,      -- last read that still had this content
+    reads INTEGER NOT NULL DEFAULT 1,
+    hash TEXT NOT NULL,                 -- sha256 of the normalized text (secrets hidden, volatile lines removed)
+    format TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    line_count INTEGER NOT NULL,
+    added INTEGER,                      -- against the version before it (NULL for the first one)
+    removed INTEGER,
+    driver TEXT DEFAULT '',
+    text_enc TEXT NOT NULL              -- the device's output, AES-256-GCM like every secret
+  );
+  CREATE INDEX IF NOT EXISTS idx_config_snapshots_target ON config_snapshots(target_id, collected_at);
+
+  CREATE TABLE IF NOT EXISTS config_state (
+    target_id TEXT PRIMARY KEY,
+    last_attempt_at INTEGER,
+    last_ok_at INTEGER,
+    last_error TEXT DEFAULT '',
+    last_changed_at INTEGER
+  );
+`);
+try { db.exec('ALTER TABLE discovery_schedules ADD COLUMN backup_configs INTEGER NOT NULL DEFAULT 0'); } catch (_) { /* exists */ }
+// 9.7.1: devices deleted from Discovery whose configuration versions are still kept
+db.exec(`
+  CREATE TABLE IF NOT EXISTS config_devices (
+    target_id TEXT PRIMARY KEY,         -- the deleted target's id (config_snapshots.target_id)
+    name TEXT NOT NULL,
+    mgmt_ip TEXT DEFAULT '',
+    site_id TEXT,
+    deleted_at INTEGER NOT NULL
+  );
+`);
+db.prepare("UPDATE config_jobs SET status = 'queued', lease_owner = '', lease_until = NULL WHERE status = 'running'").run();
+
 db.prepare(
   "UPDATE discovery_schedule_runs SET status = 'failed', error = 'TopoForge restarted during the scheduled run', finished_at = ? WHERE status IN ('reading', 'applying', 'refreshing')"
 ).run(Date.now());

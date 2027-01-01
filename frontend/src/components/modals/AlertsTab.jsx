@@ -23,8 +23,8 @@ const SEV = {
   info: { Icon: Info, cls: 'text-sky-300', row: 'border-l-sky-400' }
 };
 // where to go to act on an alert
-const TAB = { read_failed: 'targets', stale: 'targets', schedule: 'schedules', review: 'changes', new_devices: 'newdevices' };
-const KIND = { read_failed: 'Read failed', stale: 'Stale', schedule: 'Schedule', review: 'To review', new_devices: 'New devices' };
+const TAB = { read_failed: 'targets', stale: 'targets', schedule: 'schedules', review: 'changes', new_devices: 'newdevices', config_changed: 'configs', config_failed: 'configs' };
+const KIND = { read_failed: 'Read failed', stale: 'Stale', schedule: 'Schedule', review: 'To review', new_devices: 'New devices', config_changed: 'Config changed', config_failed: 'Config backup' };
 const when = (ts) => (ts ? new Date(ts).toLocaleString() : '-');
 
 export default function AlertsTab({ onToast, onGo }) {
@@ -103,7 +103,7 @@ export default function AlertsTab({ onToast, onGo }) {
                 </div>
                 <div className="flex gap-1.5 shrink-0">
                   {TAB[a.kind] && onGo && (
-                    <button type="button" className={btnGrey} onClick={() => onGo(TAB[a.kind])}>Open</button>
+                    <button type="button" className={btnGrey} onClick={() => (a.kind.startsWith('config_') && a.targetId ? window.dispatchEvent(new CustomEvent('topoforge:open-configs', { detail: { targetId: a.targetId } })) : onGo(TAB[a.kind]))}>Open</button>
                   )}
                   {a.status === 'open' && (
                     <button type="button" className={btnGrey} disabled={busy} onClick={() => act(() => api(`/alerts/${a.id}/ack`, { method: 'POST' }))} data-testid="alert-ack">

@@ -46,7 +46,7 @@ class FortiGateDriver(Driver):
             self._session = s
         return self._session
 
-    def _get(self, path: str):
+    def _send(self, path: str, method: str = "GET", body: dict | None = None) -> requests.Response:
         c = self.credential
         if c.kind != "api_token":
             raise DriverError(
@@ -62,9 +62,9 @@ class FortiGateDriver(Driver):
         if not verify:
             urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         url = f"{scheme}://{self.host}:{port}{path}"
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
         try:
-            r = self._http().get(url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
-                                 timeout=self.timeout, verify=verify, allow_redirects=False)
+            r = self._http().request(method, url, headers=headers, json=body, timeout=self.timeout, verify=verify, allow_redirects=False)
         except requests.exceptions.SSLError as e:
             raise FortiApiError("TLS verification failed (untick 'verify TLS' on the credential or install the CA)") from e
         except requests.exceptions.ConnectTimeout as e:
@@ -88,6 +88,10 @@ class FortiGateDriver(Driver):
                                 "to it, or the admin is limited to other VDOMs", 403)
         if r.status_code >= 400:
             raise FortiApiError(f"FortiGate API HTTP {r.status_code} on {path.split('?')[0]}", r.status_code)
+        return r
+
+    def _get(self, path: str):
+        r = self._send(path)
         try:
             return r.json()
         except ValueError as e:
@@ -142,3 +146,41 @@ class FortiGateDriver(Driver):
             warnings.append(f"neighbour parser failed: {type(e).__name__}: {e}")
         return ProbeResult(device=device, transport="api", driver=self.name, warnings=warnings + parse_warnings,
                            interfaces=interfaces, vlans=vlans, neighbors=neighbors)
+
+    BACKUP_PATH = "/api/v2/monitor/system/config/backup"
+
+    def config(self) -> tuple[str, str, list[str]]:
+        """Phase 13: the full configuration backup (all VDOMs with scope=global), read through the API.
+
+        FortiOS up to 7.4 answers GET; 7.6 wants POST with a JSON body. The answer is the backup file itself.
+        """
+        warnings: list[str] = []
+        self.timeout = max(self.timeout, 120)  # a big config takes a while to build
+        r = None
+        try:
+            r = self._send(f"{self.BACKUP_PATH}?scope=global")
+        except FortiApiError as e:
+            if e.status not in (400, 404, 405):
+                if e.status == 403:
+                    raise FortiApiError("FortiGate refused the configuration backup (HTTP 403): the API admin's profile needs "
+                                        "read access to System (sysgrp), and the admin must not be limited to one VDOM", 403) from e
+                raise
+        text = self._backup_text(r) if r is not None else ""
+        if not text:
+            r = self._send(self.BACKUP_PATH, method="POST", body={"destination": "file", "scope": "global"})
+            text = self._backup_text(r)
+        if not text:
+            raise FortiApiError("The FortiGate answered the backup request without a configuration file")
+        text = text.replace("\r\n", "\n")
+        if not text.endswith("\n"):
+            text += "\n"
+        return text, "fortios", warnings
+
+    @staticmethod
+    def _backup_text(r: requests.Response) -> str:
+        body = r.content.decode("utf-8", errors="replace")
+        head = body.lstrip()[:200]
+        if head.startswith("#config-version") or head.startswith("config "):
+            return body
+        return ""  # JSON (an error or a newer API's answer) is not a configuration
+

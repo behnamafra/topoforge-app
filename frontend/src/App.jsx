@@ -1299,6 +1299,31 @@ export default function App() {
   const [zabbixModalOpen, setZabbixModalOpen] = useState(false);
   const [discoveryModalOpen, setDiscoveryModalOpen] = useState(false);
   const [discoveryTab, setDiscoveryTab] = useState({ tab: null, key: 0 });
+  // 9.7.0: the device panel, the right-click menu and alerts open Device Discovery › Configs, or start a backup
+  useEffect(() => {
+    const open = (e) => {
+      setDiscoveryTab((t) => ({ tab: 'configs', key: t.key + 1, focus: e.detail?.targetId || null }));
+      setDiscoveryModalOpen(true);
+    };
+    const backup = async (e) => {
+      const { nodeId, name } = e.detail || {};
+      try {
+        const resp = await apiFetch('/configs/backup', { method: 'POST', body: JSON.stringify({ nodeId }) });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
+        showToast(`Backing up the configuration of ${name || 'the device'}… (Device Discovery › Configs)`);
+        window.dispatchEvent(new CustomEvent('topoforge:config-backup-queued', { detail: { nodeId, job: data.jobs?.[0] } }));
+      } catch (err) {
+        showToast(`Config backup: ${err.message}`);
+      }
+    };
+    window.addEventListener('topoforge:open-configs', open);
+    window.addEventListener('topoforge:backup-config', backup);
+    return () => {
+      window.removeEventListener('topoforge:open-configs', open);
+      window.removeEventListener('topoforge:backup-config', backup);
+    };
+  }, [showToast]);
 
   // 8.4.0: right-click > "Read device now": collector read -> automatic NetBox changes -> topology update
   const handleReadDevice = useCallback(async (node) => {
@@ -2509,6 +2534,7 @@ export default function App() {
           onToast={showToast}
           initialTab={discoveryTab.tab}
           initialTabKey={discoveryTab.key}
+          initialFocus={discoveryTab.focus}
           onClose={() => setDiscoveryModalOpen(false)}
         />
       )}

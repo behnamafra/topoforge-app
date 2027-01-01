@@ -21,7 +21,7 @@ from .runner import run_job
 from .sweep import run_sweep
 
 log = logging.getLogger("topoforge.collector")
-CAPABILITIES = ["probe", "facts", "sweep"]
+CAPABILITIES = ["probe", "facts", "sweep", "config"]  # config: Phase 13 (0.6.0)
 
 
 class Collector:

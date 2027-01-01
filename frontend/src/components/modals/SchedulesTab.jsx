@@ -74,16 +74,16 @@ function Row({ s, onSaved, onToast }) {
   const [open, setOpen] = useState(false);
   const [hist, setHist] = useState(null);
   // the list refreshes every few seconds: only take over saved values when they really changed
-  const saved = JSON.stringify([s.enabled, s.mode, s.time, s.weekdays, s.intervalHours, s.writeAuto]);
+  const saved = JSON.stringify([s.enabled, s.mode, s.time, s.weekdays, s.intervalHours, s.writeAuto, s.backupConfigs]);
   useEffect(() => setD(s), [saved]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dirty = ['enabled', 'mode', 'time', 'intervalHours', 'writeAuto'].some((k) => d[k] !== s[k]) || JSON.stringify(d.weekdays) !== JSON.stringify(s.weekdays);
+  const dirty = ['enabled', 'mode', 'time', 'intervalHours', 'writeAuto', 'backupConfigs'].some((k) => d[k] !== s[k]) || JSON.stringify(d.weekdays) !== JSON.stringify(s.weekdays);
   const running = s.last && ACTIVE.includes(s.last.status);
 
   const save = async (patch = {}) => {
     setBusy(true);
     try {
       const body = { ...d, ...patch };
-      await api(`/schedules/${s.siteId}`, { method: 'PUT', body: { enabled: body.enabled, mode: body.mode, time: body.time, weekdays: body.weekdays, intervalHours: Number(body.intervalHours), writeAuto: body.writeAuto } });
+      await api(`/schedules/${s.siteId}`, { method: 'PUT', body: { enabled: body.enabled, mode: body.mode, time: body.time, weekdays: body.weekdays, intervalHours: Number(body.intervalHours), writeAuto: body.writeAuto, backupConfigs: Boolean(body.backupConfigs) } });
       onToast?.(`Schedule of ${s.siteName} saved`);
       onSaved();
     } catch (err) {
@@ -169,6 +169,10 @@ function Row({ s, onSaved, onToast }) {
             <input type="checkbox" checked={d.writeAuto} disabled={busy} onChange={(e) => setD({ ...d, writeAuto: e.target.checked })} data-testid="schedule-write" />
             Write automatic changes
           </label>
+          <label className="flex items-center gap-1.5 text-neutral-300 mt-1" title="Also back up each device's configuration (needs its SSH or API credential). A new version is kept only when the configuration changed.">
+            <input type="checkbox" checked={Boolean(d.backupConfigs)} disabled={busy} onChange={(e) => setD({ ...d, backupConfigs: e.target.checked })} data-testid="schedule-backup-configs" />
+            Back up configs
+          </label>
         </td>
         <td className="py-2 pr-2 text-neutral-300 whitespace-nowrap" data-testid="schedule-next">
           {s.enabled && s.nextRunAt ? (
@@ -225,7 +229,7 @@ function AutomationSettings({ onToast }) {
   const save = async () => {
     setBusy(true);
     try {
-      const c = await api('/automation', { method: 'PUT', body: { staleDays: Number(d.staleDays), alertRetentionDays: Number(d.alertRetentionDays), historyDays: Number(d.historyDays) } });
+      const c = await api('/automation', { method: 'PUT', body: { staleDays: Number(d.staleDays), alertRetentionDays: Number(d.alertRetentionDays), historyDays: Number(d.historyDays), configKeepDays: Number(d.configKeepDays), configKeepMin: Number(d.configKeepMin) } });
       setCfg(c);
       setD(c);
       onToast?.('Automation settings saved');
@@ -235,12 +239,12 @@ function AutomationSettings({ onToast }) {
       setBusy(false);
     }
   };
-  const field = (k, label, min, max, hint) => (
+  const field = (k, label, min, max, hint, unit = 'days') => (
     <label className="flex flex-col gap-1 text-neutral-300" title={hint}>
       <span>{label}</span>
       <span className="flex items-center gap-1.5">
         <input type="number" min={min} max={max} className={`${inputCls} w-20`} value={d[k]} disabled={busy} onChange={(e) => setD({ ...d, [k]: e.target.value })} data-testid={`auto-${k}`} />
-        <span className="text-neutral-500">days</span>
+        <span className="text-neutral-500">{unit}</span>
       </span>
     </label>
   );
@@ -251,6 +255,8 @@ function AutomationSettings({ onToast }) {
         {field('staleDays', 'Device is stale after', 1, 365, 'A target that has not been read successfully for this long raises an alert')}
         {field('alertRetentionDays', 'Keep resolved alerts', 7, 730, 'Resolved alerts are deleted after this long')}
         {field('historyDays', 'Keep runs and history', 7, 365, 'Inventory runs, jobs and schedule history older than this are deleted; the 30 newest runs always stay')}
+        {d.configKeepDays !== undefined && field('configKeepDays', 'Keep config versions', 7, 3650, 'Configuration versions not seen for this long are deleted')}
+        {d.configKeepMin !== undefined && field('configKeepMin', 'but always the newest', 1, 1000, 'The newest versions of each device are never deleted, however old', 'per device')}
         <button type="button" className={btnViolet} disabled={busy || !dirty} onClick={save}><Save className="w-3.5 h-3.5" />Save</button>
       </div>
     </div>

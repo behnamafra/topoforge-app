@@ -66,6 +66,7 @@ function toPublic(site, r) {
     enabled: Boolean(r?.enabled),
     ...s,
     writeAuto: r ? Boolean(r.write_auto) : true,
+    backupConfigs: Boolean(r?.backup_configs), // 9.7.0
     description: calc.describe(s),
     nextRunAt: r?.enabled ? r.next_run_at : null,
     lastRunAt: r?.last_run_at || null,
@@ -99,6 +100,7 @@ function update(siteId, body = {}, username = '') {
   }
   const enabled = body.enabled !== undefined ? Boolean(body.enabled) : Boolean(cur?.enabled);
   const writeAuto = body.writeAuto !== undefined ? Boolean(body.writeAuto) : cur ? Boolean(cur.write_auto) : true;
+  const backupConfigs = body.backupConfigs !== undefined ? Boolean(body.backupConfigs) : Boolean(cur?.backup_configs);
   const t = now();
   const next = enabled ? calc.nextRun(s, t, cur?.last_run_at || null) : null;
   db.prepare(
@@ -107,6 +109,7 @@ function update(siteId, body = {}, username = '') {
      ON CONFLICT(site_id) DO UPDATE SET enabled = @en, mode = @mode, time = @time, weekdays = @wd, interval_hours = @ih,
        write_auto = @wa, next_run_at = @next, updated_by = @by, updated_at = @t`
   ).run({ site: site.id, en: enabled ? 1 : 0, mode: s.mode, time: s.time, wd: JSON.stringify(s.weekdays), ih: s.intervalHours, wa: writeAuto ? 1 : 0, next, by: username || '', t });
+  db.prepare('UPDATE discovery_schedules SET backup_configs = ? WHERE site_id = ?').run(backupConfigs ? 1 : 0, site.id);
   if (!enabled) alerts.resolve(`schedule:${site.id}`);
   return toPublic(site, db.prepare('SELECT * FROM discovery_schedules WHERE site_id = ?').get(site.id));
 }
@@ -163,6 +166,14 @@ function runSite(siteId, trigger = 'schedule', username = '') {
     return runToPublic(db.prepare('SELECT * FROM discovery_schedule_runs WHERE id = ?').get(id));
   }
   setRun(id, { run_id: run.id, targets: run.total, step_message: `Reading ${run.total} device(s)…` });
+  // 9.7.0: configuration backups of the same devices (queued now; the collector does them after the reads)
+  if (sched?.backup_configs) {
+    try {
+      require('../configs/configs.service').enqueueMany({ siteId: site.id }, 'schedule');
+    } catch (err) {
+      console.error('[Discovery] scheduled config backup', site.id, err.message);
+    }
+  }
   setImmediate(() => pipeline(id, site, run.id, writeAuto).catch((err) => {
     console.error('[Discovery] scheduled run', err);
     setRun(id, { status: 'failed', error: err.message, step_message: '', finished_at: now() });

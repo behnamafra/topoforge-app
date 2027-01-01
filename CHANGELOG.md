@@ -1,5 +1,20 @@
 # Changelog
 
+## 9.7.1 - 2027-01-01
+
+### Changed
+- Deleting a Discovery target keeps its configuration versions (Configs > Deleted devices: view, compare,
+  download) until the retention time; each version and deleted device shows when it will be deleted;
+  a new target with the same name continues the history; 'Delete history' ends it (audit log).
+
+## 9.7.0 - 2027-01-01
+
+### Added
+- Configuration archive (collector 0.6.0): IOS/IOS-XE, NX-OS, Junos over SSH and FortiGate over the API;
+  encrypted versions kept only when the configuration changed; secrets hidden in the page and the diff;
+  Device Discovery > Configs (versions, diff, view, download), device panel section, right-click backup,
+  'Back up configs' in Schedules, config_changed / config_failed alerts, retention in Automation.
+
 ## 9.6.2 - 2027-01-01
 
 ### Fixed
